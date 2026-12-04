@@ -7,7 +7,7 @@ async def main():
         errs=[]; pg.on('pageerror', lambda e: errs.append(str(e)))
         await pg.goto('http://localhost:8765/dist/reference-board-check.html'); await pg.wait_for_timeout(3000)
         ev = lambda js: pg.evaluate(js)
-        await ev(SR+".querySelector('.rb-b-import').click()"); await pg.wait_for_timeout(300)
+        await ev(SR+".querySelector('[data-opt=import]').click()"); await pg.wait_for_timeout(300)
         await pg.evaluate("(t)=>{const s="+SR+";s.querySelector('.rb-imp-text').value=t;s.querySelector('.rb-m-save').click()}", open('data/pinterest/pinkojing.json').read())
         await pg.wait_for_timeout(20000)
         print('count', await ev(SR+".querySelector('.rb-count').textContent"), '| toast', await ev(SR+".querySelector('.rb-toast').textContent"))

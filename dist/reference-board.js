@@ -1,5 +1,5 @@
 /*!
- * リファレンスボード for Confluence (Server / Data Center) — v1.3.1
+ * リファレンスボード for Confluence (Server / Data Center) — v1.3.2
  *
  * Pinterest のように画像・動画のリファレンスを集めて眺めるボード。
  *
@@ -28,7 +28,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.3.1';
+  var VERSION = '1.3.2';
   var CONFIG = {
     OWNER_USERNAME: '',                 // 自分のConfluenceユーザー名(一致する人だけ編集UIを表示)
     TARGET_PAGE_ID: '',                 // 保存先ページのID。空なら今開いているページ(追加専用ページから使うときに指定)
@@ -480,6 +480,7 @@
   var ICON = {
     search: '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
     plus: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+    gear: '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M6.9 1.9h2.2l.35 1.65c.4.15.77.37 1.1.63l1.6-.53 1.1 1.9-1.26 1.12a4.6 4.6 0 0 1 0 1.26l1.26 1.12-1.1 1.9-1.6-.53c-.33.26-.7.48-1.1.63L9.1 14.1H6.9l-.35-1.65a4.6 4.6 0 0 1-1.1-.63l-1.6.53-1.1-1.9 1.26-1.12a4.6 4.6 0 0 1 0-1.26L2.75 6.95l1.1-1.9 1.6.53c.33-.26.7-.48 1.1-.63z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
     bookmark: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4.5 2.5h7v11L8 11l-3.5 2.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
     importI: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2.5v7.5M5 7l3 3 3-3M3 12.5h10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     exportI: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 10V2.5M5 5.5l3-3 3 3M3 12.5h10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -585,9 +586,14 @@
         '<span class="rb-spacer"></span>' +
         '<div class="rb-actions" hidden>' +
           '<button type="button" class="rb-btn rb-btn-icon rb-b-bm" aria-label="ブックマークレット" title="ブックマークレット">' + ICON.bookmark + '</button>' +
-          '<button type="button" class="rb-btn rb-b-pin" hidden><i class="rb-pin-dot"></i><span>Pinterest</span></button>' +
-          '<button type="button" class="rb-btn rb-b-import">' + ICON.importI + '<span>インポート</span></button>' +
-          '<button type="button" class="rb-btn rb-b-export">' + ICON.exportI + '<span>エクスポート</span></button>' +
+          '<div class="rb-menu-wrap">' +
+            '<button type="button" class="rb-btn rb-btn-icon rb-b-opt" aria-label="オプション" title="オプション" aria-haspopup="true" aria-expanded="false">' + ICON.gear + '<i class="rb-opt-badge" hidden></i></button>' +
+            '<div class="rb-menu rb-opt-menu" hidden>' +
+              '<button type="button" class="rb-b-pin" data-opt="pin" hidden><i class="rb-pin-dot"></i><span>Pinterest<small class="rb-pin-sub">自動取り込みの設定</small></span></button>' +
+              '<button type="button" data-opt="import">' + ICON.importI + '<span>インポート<small>JSON から取り込む</small></span></button>' +
+              '<button type="button" data-opt="export">' + ICON.exportI + '<span>エクスポート<small>JSON に書き出す(添付の画像は含まない)</small></span></button>' +
+            '</div>' +
+          '</div>' +
           '<div class="rb-menu-wrap">' +
             '<button type="button" class="rb-btn rb-btn-primary rb-b-add" aria-haspopup="true" aria-expanded="false">' + ICON.plus + '<span>追加</span></button>' +
             '<div class="rb-menu" hidden>' +
@@ -624,7 +630,7 @@
       actions: app.querySelector('.rb-actions'), tags: app.querySelector('.rb-tags'), status: app.querySelector('.rb-status'),
       grid: app.querySelector('.rb-grid'), more: app.querySelector('.rb-more'), foot: app.querySelector('.rb-foot'),
       drop: app.querySelector('.rb-drop'), file: app.querySelector('.rb-file'),
-      menu: app.querySelector('.rb-menu'), addBtn: app.querySelector('.rb-b-add'),
+      menu: app.querySelector('.rb-menu:not(.rb-opt-menu)'), addBtn: app.querySelector('.rb-b-add'),
       overlay: overlay, modal: overlay.querySelector('.rb-modal'), lb: lb, toast: toast
     };
 
@@ -644,12 +650,23 @@
       toggleMenu(false);
       if (b.getAttribute('data-add') === 'file') els.file.click(); else openUrlModal({});
     });
-    root.addEventListener('click', function (e) { if (!els.menu.hidden && !e.target.closest('.rb-menu-wrap')) toggleMenu(false); });
+    els.optBtn = app.querySelector('.rb-b-opt'); els.optMenu = app.querySelector('.rb-opt-menu');
+    els.optBtn.addEventListener('click', function (e) { e.stopPropagation(); toggleMenu(false); toggleOpt(); });
+    els.addBtn.addEventListener('click', function () { toggleOpt(false); });
+    els.optMenu.addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-opt]'); if (!b) return;
+      toggleOpt(false);
+      var k = b.getAttribute('data-opt');
+      if (k === 'pin') openPinterestModal(); else if (k === 'import') openImportModal(); else exportJson();
+    });
+    root.addEventListener('click', function (e) {
+      var w = e.target.closest('.rb-menu-wrap');
+      if (!els.menu.hidden && (!w || !w.contains(els.menu))) toggleMenu(false);
+      if (!els.optMenu.hidden && (!w || !w.contains(els.optMenu))) toggleOpt(false);
+    });
+    root.addEventListener('keydown', function (e) { if (e.key === 'Escape' && (!els.menu.hidden || !els.optMenu.hidden)) { toggleMenu(false); toggleOpt(false); } });
     els.file.addEventListener('change', function () { var f = Array.prototype.slice.call(els.file.files || []); els.file.value = ''; if (f.length) addFiles(f); });
     app.querySelector('.rb-b-bm').addEventListener('click', openBookmarkletModal);
-    app.querySelector('.rb-b-import').addEventListener('click', openImportModal);
-    app.querySelector('.rb-b-pin').addEventListener('click', openPinterestModal);
-    app.querySelector('.rb-b-export').addEventListener('click', exportJson);
 
     // カード
     els.grid.addEventListener('click', onGridClick);
@@ -717,6 +734,10 @@
   function toggleMenu(open) {
     var o = open === undefined ? els.menu.hidden : open;
     els.menu.hidden = !o; els.addBtn.setAttribute('aria-expanded', String(o));
+  }
+  function toggleOpt(open) {
+    var o = open === undefined ? els.optMenu.hidden : open;
+    els.optMenu.hidden = !o; els.optBtn.setAttribute('aria-expanded', String(o));
   }
   function renderFoot() {
     if (!state.isOwner || !state.store) { els.foot.textContent = ''; return; }
@@ -1357,7 +1378,11 @@
     var b = els.app.querySelector('.rb-b-pin'); if (!b) return;
     var s = !lsGet(PIN_TOKEN_KEY) ? 'off' : pinLast.state || 'ok';
     b.setAttribute('data-state', s);
-    b.title = s === 'off' ? 'Pinterest の自動取り込みは未設定です' : s === 'err' ? pinLast.msg : s === 'busy' ? 'Pinterest を確認中…' : 'Pinterest の自動取り込み: ' + (pinLast.msg || '有効');
+    var text = s === 'off' ? '自動取り込みは未設定' : s === 'err' ? 'エラー: ' + pinLast.msg : s === 'busy' ? '確認中…' : '自動取り込み: ' + (pinLast.msg || '有効');
+    b.title = text;
+    var sub = b.querySelector('.rb-pin-sub'); if (sub) sub.textContent = text;
+    // エラーのときだけ歯車に赤い点を出す(メニューを開かなくても気づけるように)
+    var badge = els.app.querySelector('.rb-opt-badge'); if (badge) badge.hidden = s !== 'err';
   }
   function pinterestSync(force) {
     if (pinRun) return pinRun;
@@ -1375,7 +1400,7 @@
       catch (e) { throw new Error('GitHub に接続できませんでした(社内ネットワークから api.github.com に届くか確認してください)'); }
       lsSet(checkedKey, String(Date.now()));
       if (r.status === 304) return { added: 0, unchanged: true };
-      if (r.status === 401) throw new Error('GitHub のトークンが無効か期限切れです。「Pinterest」から設定し直してください');
+      if (r.status === 401) throw new Error('GitHub のトークンが無効か期限切れです。歯車の「Pinterest」から設定し直してください');
       if (r.status === 403 || r.status === 404) throw new Error('GitHub の ' + CONFIG.PINTEREST_SYNC.repo + ' を読めません(トークンの対象リポジトリと権限 Contents: Read を確認してください。HTTP ' + r.status + ')');
       if (!r.ok) throw new Error('GitHub から読み込めませんでした HTTP ' + r.status);
       var raw = await r.json();
@@ -1966,7 +1991,9 @@
       '.rb-up.is-done .rb-up-st { background: var(--ok); padding: 0; }',
       '.rb-up.is-fail .rb-up-st { background: var(--danger); }',
       '.rb-up-form { display: grid; gap: 12px; }',
-      '.rb-b-pin i { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }',
+      '.rb-b-pin i { width: 9px; height: 9px; margin: 6px 3px 0; border-radius: 50%; background: var(--faint); flex: none; }',
+      '.rb-b-opt { position: relative; }',
+      '.rb-opt-badge { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--surface); }',
       '.rb-b-pin[data-state="ok"] i { background: var(--ok); }',
       '.rb-b-pin[data-state="err"] i { background: var(--danger); }',
       '.rb-b-pin[data-state="busy"] i { background: var(--accent); animation: rb-pulse 1s ease-in-out infinite; }',

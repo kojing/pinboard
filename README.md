@@ -32,7 +32,8 @@ Confluence (Server / Data Center) のページに置く、Pinterest 風のリフ
 - 追加(本人のみ): 画像ファイルのドラッグ&ドロップ / Ctrl+V / ファイル選択、URL 指定(画像・YouTube・Vimeo・mp4)、他タブの画像のドラッグ
 - ブックマークレット: このボードのページを `?rb_add=1` 付きのポップアップで開き、ヘッダー・サイドバーを隠した登録用の見た目にする。ページ本文の主要な画像・動画(大きいもの。header・nav・aside・footer の中は除く)を最初から選んだ状態で、選び直して追加。「Confluenceにコピー」で添付保存も可(取得できない画像は URL 保存)
 - 詳細からダウンロード(画像、動画はファイル形式のときのみ)
-- 検索、画像/動画の切り替え、タグで絞り込み、JSON のインポート・エクスポート
+- 検索、画像/動画の切り替え、タグで絞り込み
+- 歯車(オプション)に Pinterest の設定・JSON のインポート・エクスポートをまとめる。Pinterest の取り込みでエラーがあると歯車に赤い点
 - ボードのページのタブにボード用のアイコン(石積みの形)を付ける。追加画面は + 付きのアイコン(`FAVICON: false` で Confluence のまま)
 - Confluence のキーボードショートカット(e 編集、/ 検索 など)は一覧では使えて、ボードの入力欄での入力中と、詳細・モーダルを開いている間は反応しない
 
@@ -42,7 +43,7 @@ GitHub Actions が Pinterest(pinkojing)の ft ボードを毎日 3:17(日本時�
 
 ボードは本人が開いたときにこの JSON を GitHub から読み、増えたピンだけを自動で追加します(ETag で変化がなければ読み込まない。同じブラウザでの確認は10分おき)。
 
-- 最初に一度、ボードの「Pinterest」で GitHub のトークンを設定する(Fine-grained token、対象は `kojing/pinboard` のみ、Contents: Read-only)。トークンは本人のブラウザの localStorage にだけ保存
+- 最初に一度、ボードの歯車(オプション)→「Pinterest」で GitHub のトークンを設定する(Fine-grained token、対象は `kojing/pinboard` のみ、Contents: Read-only)。トークンは本人のブラウザの localStorage にだけ保存
 - 取り込みの状態(ETag・最後に確認した時刻・件数)はボードの Content Property `ref-board-data` の `pinterest` に保存
 - Pinterest で削除したピンはボードからは消さない
 - 設定は埋め込み HTML の `PINTEREST_SYNC`(null で無効)と `PINTEREST_CHECK_MINUTES`
@@ -54,7 +55,7 @@ GitHub Actions が Pinterest(pinkojing)の ft ボードを毎日 3:17(日本時�
 ```
 pinboard/
 ├─ dist/                              配布物(build.py が作る。Confluence に置くのはここだけ)
-│  ├─ reference-board.js                本体(v1.3.1)
+│  ├─ reference-board.js                本体(v1.3.2)
 │  ├─ reference-board.embed.html        ボードのページの HTML マクロ
 │  ├─ reference-board-quick-add.embed.html  追加専用ページの HTML マクロ(任意)
 │  └─ reference-board-check.html        動作確認ページ(模擬 Confluence)
@@ -102,6 +103,7 @@ Pinterest ft ─Actions(毎日)→ data/pinterest/pinkojing.json ─開いたと
 | `test/t9.py` | 追加画面の見た目(ヘッダー等を隠す)と主要画像の選択 |
 | `test/t10.py` | Pinterest の自動取り込み(トークン、変化なし、増分、閲覧のみ) |
 | `test/t11.py` | ファビコンとアイコンだけのボタン |
+| `test/t12.py` | 歯車のオプションメニュー |
 
 ## 開発
 

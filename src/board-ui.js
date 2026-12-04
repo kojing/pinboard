@@ -25,9 +25,14 @@
         '<span class="rb-spacer"></span>' +
         '<div class="rb-actions" hidden>' +
           '<button type="button" class="rb-btn rb-btn-icon rb-b-bm" aria-label="ブックマークレット" title="ブックマークレット">' + ICON.bookmark + '</button>' +
-          '<button type="button" class="rb-btn rb-b-pin" hidden><i class="rb-pin-dot"></i><span>Pinterest</span></button>' +
-          '<button type="button" class="rb-btn rb-b-import">' + ICON.importI + '<span>インポート</span></button>' +
-          '<button type="button" class="rb-btn rb-b-export">' + ICON.exportI + '<span>エクスポート</span></button>' +
+          '<div class="rb-menu-wrap">' +
+            '<button type="button" class="rb-btn rb-btn-icon rb-b-opt" aria-label="オプション" title="オプション" aria-haspopup="true" aria-expanded="false">' + ICON.gear + '<i class="rb-opt-badge" hidden></i></button>' +
+            '<div class="rb-menu rb-opt-menu" hidden>' +
+              '<button type="button" class="rb-b-pin" data-opt="pin" hidden><i class="rb-pin-dot"></i><span>Pinterest<small class="rb-pin-sub">自動取り込みの設定</small></span></button>' +
+              '<button type="button" data-opt="import">' + ICON.importI + '<span>インポート<small>JSON から取り込む</small></span></button>' +
+              '<button type="button" data-opt="export">' + ICON.exportI + '<span>エクスポート<small>JSON に書き出す(添付の画像は含まない)</small></span></button>' +
+            '</div>' +
+          '</div>' +
           '<div class="rb-menu-wrap">' +
             '<button type="button" class="rb-btn rb-btn-primary rb-b-add" aria-haspopup="true" aria-expanded="false">' + ICON.plus + '<span>追加</span></button>' +
             '<div class="rb-menu" hidden>' +
@@ -64,7 +69,7 @@
       actions: app.querySelector('.rb-actions'), tags: app.querySelector('.rb-tags'), status: app.querySelector('.rb-status'),
       grid: app.querySelector('.rb-grid'), more: app.querySelector('.rb-more'), foot: app.querySelector('.rb-foot'),
       drop: app.querySelector('.rb-drop'), file: app.querySelector('.rb-file'),
-      menu: app.querySelector('.rb-menu'), addBtn: app.querySelector('.rb-b-add'),
+      menu: app.querySelector('.rb-menu:not(.rb-opt-menu)'), addBtn: app.querySelector('.rb-b-add'),
       overlay: overlay, modal: overlay.querySelector('.rb-modal'), lb: lb, toast: toast
     };
 
@@ -84,12 +89,23 @@
       toggleMenu(false);
       if (b.getAttribute('data-add') === 'file') els.file.click(); else openUrlModal({});
     });
-    root.addEventListener('click', function (e) { if (!els.menu.hidden && !e.target.closest('.rb-menu-wrap')) toggleMenu(false); });
+    els.optBtn = app.querySelector('.rb-b-opt'); els.optMenu = app.querySelector('.rb-opt-menu');
+    els.optBtn.addEventListener('click', function (e) { e.stopPropagation(); toggleMenu(false); toggleOpt(); });
+    els.addBtn.addEventListener('click', function () { toggleOpt(false); });
+    els.optMenu.addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-opt]'); if (!b) return;
+      toggleOpt(false);
+      var k = b.getAttribute('data-opt');
+      if (k === 'pin') openPinterestModal(); else if (k === 'import') openImportModal(); else exportJson();
+    });
+    root.addEventListener('click', function (e) {
+      var w = e.target.closest('.rb-menu-wrap');
+      if (!els.menu.hidden && (!w || !w.contains(els.menu))) toggleMenu(false);
+      if (!els.optMenu.hidden && (!w || !w.contains(els.optMenu))) toggleOpt(false);
+    });
+    root.addEventListener('keydown', function (e) { if (e.key === 'Escape' && (!els.menu.hidden || !els.optMenu.hidden)) { toggleMenu(false); toggleOpt(false); } });
     els.file.addEventListener('change', function () { var f = Array.prototype.slice.call(els.file.files || []); els.file.value = ''; if (f.length) addFiles(f); });
     app.querySelector('.rb-b-bm').addEventListener('click', openBookmarkletModal);
-    app.querySelector('.rb-b-import').addEventListener('click', openImportModal);
-    app.querySelector('.rb-b-pin').addEventListener('click', openPinterestModal);
-    app.querySelector('.rb-b-export').addEventListener('click', exportJson);
 
     // カード
     els.grid.addEventListener('click', onGridClick);
@@ -157,6 +173,10 @@
   function toggleMenu(open) {
     var o = open === undefined ? els.menu.hidden : open;
     els.menu.hidden = !o; els.addBtn.setAttribute('aria-expanded', String(o));
+  }
+  function toggleOpt(open) {
+    var o = open === undefined ? els.optMenu.hidden : open;
+    els.optMenu.hidden = !o; els.optBtn.setAttribute('aria-expanded', String(o));
   }
   function renderFoot() {
     if (!state.isOwner || !state.store) { els.foot.textContent = ''; return; }
@@ -797,7 +817,11 @@
     var b = els.app.querySelector('.rb-b-pin'); if (!b) return;
     var s = !lsGet(PIN_TOKEN_KEY) ? 'off' : pinLast.state || 'ok';
     b.setAttribute('data-state', s);
-    b.title = s === 'off' ? 'Pinterest の自動取り込みは未設定です' : s === 'err' ? pinLast.msg : s === 'busy' ? 'Pinterest を確認中…' : 'Pinterest の自動取り込み: ' + (pinLast.msg || '有効');
+    var text = s === 'off' ? '自動取り込みは未設定' : s === 'err' ? 'エラー: ' + pinLast.msg : s === 'busy' ? '確認中…' : '自動取り込み: ' + (pinLast.msg || '有効');
+    b.title = text;
+    var sub = b.querySelector('.rb-pin-sub'); if (sub) sub.textContent = text;
+    // エラーのときだけ歯車に赤い点を出す(メニューを開かなくても気づけるように)
+    var badge = els.app.querySelector('.rb-opt-badge'); if (badge) badge.hidden = s !== 'err';
   }
   function pinterestSync(force) {
     if (pinRun) return pinRun;
@@ -815,7 +839,7 @@
       catch (e) { throw new Error('GitHub に接続できませんでした(社内ネットワークから api.github.com に届くか確認してください)'); }
       lsSet(checkedKey, String(Date.now()));
       if (r.status === 304) return { added: 0, unchanged: true };
-      if (r.status === 401) throw new Error('GitHub のトークンが無効か期限切れです。「Pinterest」から設定し直してください');
+      if (r.status === 401) throw new Error('GitHub のトークンが無効か期限切れです。歯車の「Pinterest」から設定し直してください');
       if (r.status === 403 || r.status === 404) throw new Error('GitHub の ' + CONFIG.PINTEREST_SYNC.repo + ' を読めません(トークンの対象リポジトリと権限 Contents: Read を確認してください。HTTP ' + r.status + ')');
       if (!r.ok) throw new Error('GitHub から読み込めませんでした HTTP ' + r.status);
       var raw = await r.json();
