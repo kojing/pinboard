@@ -10,6 +10,7 @@
   var RENDER_CHUNK = 40, GAP = 14;
 
   function initBoard() {
+    setFavicon('board');
     var app = document.createElement('div');
     app.className = 'rb-app';
     app.innerHTML =
@@ -23,7 +24,7 @@
         '<span class="rb-count"></span>' +
         '<span class="rb-spacer"></span>' +
         '<div class="rb-actions" hidden>' +
-          '<button type="button" class="rb-btn rb-b-bm">' + ICON.bookmark + '<span>ブックマークレット</span></button>' +
+          '<button type="button" class="rb-btn rb-btn-icon rb-b-bm" aria-label="ブックマークレット" title="ブックマークレット">' + ICON.bookmark + '</button>' +
           '<button type="button" class="rb-btn rb-b-pin" hidden><i class="rb-pin-dot"></i><span>Pinterest</span></button>' +
           '<button type="button" class="rb-btn rb-b-import">' + ICON.importI + '<span>インポート</span></button>' +
           '<button type="button" class="rb-btn rb-b-export">' + ICON.exportI + '<span>エクスポート</span></button>' +

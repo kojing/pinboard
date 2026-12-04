@@ -28,6 +28,7 @@
       '.rb-spacer { flex: 1 1 0; }',
       '.rb-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }',
       '.rb-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font-size: 13px; text-decoration: none; white-space: nowrap; transition: border-color .15s, background .15s, color .15s; }',
+      '.rb-btn-icon { width: 36px; padding: 0; }',
       '.rb-btn:hover { border-color: var(--line-strong); color: var(--ink); }',
       '.rb-btn:disabled { opacity: .5; cursor: default; }',
       '.rb-btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }',

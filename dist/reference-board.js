@@ -1,5 +1,5 @@
 /*!
- * リファレンスボード for Confluence (Server / Data Center) — v1.3.0
+ * リファレンスボード for Confluence (Server / Data Center) — v1.3.1
  *
  * Pinterest のように画像・動画のリファレンスを集めて眺めるボード。
  *
@@ -28,13 +28,14 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.3.0';
+  var VERSION = '1.3.1';
   var CONFIG = {
     OWNER_USERNAME: '',                 // 自分のConfluenceユーザー名(一致する人だけ編集UIを表示)
     TARGET_PAGE_ID: '',                 // 保存先ページのID。空なら今開いているページ(追加専用ページから使うときに指定)
     PROPERTY_KEY: 'ref-board-data',     // 索引のキー。本体は <KEY>-00〜 に分割保存(通常は変更しない)
     PINTEREST_SYNC: { repo: 'kojing/pinboard', path: 'data/pinterest/pinkojing.json', ref: 'main' }, // ボードを開いたとき GitHub から自動で取り込む元。null で使わない
     PINTEREST_CHECK_MINUTES: 10,        // 自動取り込みを確かめる間隔(同じブラウザで開き直したとき)
+    FAVICON: true,                      // ボードのページのタブにボード用のアイコンを付ける(false で Confluence のまま)
     SHARDS: 64,                         // 分割数(1個30,000バイト)。64で約1.9MB・Pinterestの画像で約4,500件。最大99。増やすのはよいが減らさない
     QUICK_ADD_PAGE_URL: '',             // 追加用ポップアップページのURL(空ならボードのページで追加画面を開く)
     DEFAULT_TAGS: ['UI', 'モーション', '質感・マテリアル', 'タイポグラフィ', '配色', 'エフェクト', 'キャラクター', '背景・美術', '写真'],
@@ -501,6 +502,23 @@
     document.head.appendChild(fl);
   }
 
+  // ---------- ファビコン ----------
+  // 石積み(2列で高さの違うカード)の形。追加画面は右下に + を重ねる
+  var FAVICON_SVG = {
+    board: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#5B5BD6"/><g fill="#fff"><rect x="6" y="6" width="9" height="12" rx="2.2"/><rect x="6" y="20" width="9" height="6" rx="2.2"/><rect x="17" y="6" width="9" height="7" rx="2.2"/><rect x="17" y="15" width="9" height="11" rx="2.2"/></g></svg>',
+    add: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#5B5BD6"/><g fill="#fff"><rect x="6" y="6" width="9" height="12" rx="2.2"/><rect x="6" y="20" width="9" height="6" rx="2.2"/><rect x="17" y="6" width="9" height="7" rx="2.2"/></g><circle cx="21.5" cy="20.5" r="6.5" fill="#fff"/><path d="M21.5 17v7M18 20.5h7" stroke="#5B5BD6" stroke-width="2.2" stroke-linecap="round"/></svg>'
+  };
+  function setFavicon(kind) {
+    if (!CONFIG.FAVICON) return;
+    try {
+      var href = 'data:image/svg+xml,' + encodeURIComponent(FAVICON_SVG[kind]);
+      Array.prototype.forEach.call(document.querySelectorAll('link[rel~="icon"]'), function (l) { if (l.id !== 'rb-favicon') l.parentNode.removeChild(l); });
+      var link = document.getElementById('rb-favicon');
+      if (!link) { link = document.createElement('link'); link.id = 'rb-favicon'; link.rel = 'icon'; link.type = 'image/svg+xml'; document.head.appendChild(link); }
+      link.href = href;
+    } catch (_) {}
+  }
+
   var hostEl = document.getElementById(CONFIG.ROOT_ID);
   if (!hostEl) { if (window.console) console.warn('[reference-board] #' + CONFIG.ROOT_ID + ' が見つかりません'); return; }
   if (hostEl.shadowRoot) return; // 二重読み込み防止
@@ -552,6 +570,7 @@
   var RENDER_CHUNK = 40, GAP = 14;
 
   function initBoard() {
+    setFavicon('board');
     var app = document.createElement('div');
     app.className = 'rb-app';
     app.innerHTML =
@@ -565,7 +584,7 @@
         '<span class="rb-count"></span>' +
         '<span class="rb-spacer"></span>' +
         '<div class="rb-actions" hidden>' +
-          '<button type="button" class="rb-btn rb-b-bm">' + ICON.bookmark + '<span>ブックマークレット</span></button>' +
+          '<button type="button" class="rb-btn rb-btn-icon rb-b-bm" aria-label="ブックマークレット" title="ブックマークレット">' + ICON.bookmark + '</button>' +
           '<button type="button" class="rb-btn rb-b-pin" hidden><i class="rb-pin-dot"></i><span>Pinterest</span></button>' +
           '<button type="button" class="rb-btn rb-b-import">' + ICON.importI + '<span>インポート</span></button>' +
           '<button type="button" class="rb-btn rb-b-export">' + ICON.exportI + '<span>エクスポート</span></button>' +
@@ -1551,6 +1570,7 @@
   // 追加画面(ブックマークレットから ?rb_add=1 で開く)
   // ==================================================================
   function initQuickAdd() {
+    setFavicon('add');
     KEYS.active = function () { return true; }; // 追加画面はページ全体を覆うので、Confluence のショートカットは止める
     // 登録用の見た目: Confluence のヘッダー・サイドバー・フッター・ページ本文をすべて隠し、追加画面だけにする
     // (ボードの要素を body の直下に移し、それ以外の body の子を非表示にする)
@@ -1837,6 +1857,7 @@
       '.rb-spacer { flex: 1 1 0; }',
       '.rb-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }',
       '.rb-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font-size: 13px; text-decoration: none; white-space: nowrap; transition: border-color .15s, background .15s, color .15s; }',
+      '.rb-btn-icon { width: 36px; padding: 0; }',
       '.rb-btn:hover { border-color: var(--line-strong); color: var(--ink); }',
       '.rb-btn:disabled { opacity: .5; cursor: default; }',
       '.rb-btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }',
