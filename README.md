@@ -55,7 +55,7 @@ GitHub Actions が Pinterest(pinkojing)の ft ボードを毎日 3:17(日本時�
 ```
 pinboard/
 ├─ dist/                              配布物(build.py が作る。Confluence に置くのはここだけ)
-│  ├─ reference-board.js                本体(v1.3.2)
+│  ├─ reference-board.js                本体(v1.3.3)
 │  ├─ reference-board.embed.html        ボードのページの HTML マクロ
 │  ├─ reference-board-quick-add.embed.html  追加専用ページの HTML マクロ(任意)
 │  └─ reference-board-check.html        動作確認ページ(模擬 Confluence)
@@ -104,6 +104,7 @@ Pinterest ft ─Actions(毎日)→ data/pinterest/pinkojing.json ─開いたと
 | `test/t10.py` | Pinterest の自動取り込み(トークン、変化なし、増分、閲覧のみ) |
 | `test/t11.py` | ファビコンとアイコンだけのボタン |
 | `test/t12.py` | 歯車のオプションメニュー |
+| `test/t13_menu_width.py` | 幅が狭いときもメニューが画面内に出る(引数でボードの幅) |
 
 ## 開発
 

@@ -36,7 +36,7 @@
       '.rb-btn-danger { color: var(--danger); }',
       '.rb-btn-danger:hover { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }',
       '.rb-menu-wrap { position: relative; }',
-      '.rb-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; width: 290px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 32px rgba(20,22,30,.14); padding: 6px; display: grid; gap: 2px; }',
+      '.rb-menu { position: fixed; z-index: 100000; width: 290px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 32px rgba(20,22,30,.14); padding: 6px; display: grid; gap: 2px; }',
       '.rb-menu button { display: flex; gap: 10px; align-items: flex-start; text-align: left; border: 0; background: transparent; padding: 10px; border-radius: 10px; color: var(--ink); font-size: 13.5px; font-weight: 700; }',
       '.rb-menu button svg { margin-top: 3px; color: var(--accent); flex: none; }',
       '.rb-menu button small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }',

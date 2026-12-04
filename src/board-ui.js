@@ -104,6 +104,10 @@
       if (!els.optMenu.hidden && (!w || !w.contains(els.optMenu))) toggleOpt(false);
     });
     root.addEventListener('keydown', function (e) { if (e.key === 'Escape' && (!els.menu.hidden || !els.optMenu.hidden)) { toggleMenu(false); toggleOpt(false); } });
+    // 固定位置のメニューはスクロールや幅の変化でボタンから離れるので、閉じる
+    window.addEventListener('scroll', function (e) { if (e.target && e.target.closest && root.contains(e.target)) return; closeMenus(); }, true);
+    window.addEventListener('resize', closeMenus);
+    document.addEventListener('click', function (e) { if (e.composedPath && e.composedPath().indexOf(hostEl) < 0) closeMenus(); });
     els.file.addEventListener('change', function () { var f = Array.prototype.slice.call(els.file.files || []); els.file.value = ''; if (f.length) addFiles(f); });
     app.querySelector('.rb-b-bm').addEventListener('click', openBookmarkletModal);
 
@@ -173,10 +177,25 @@
   function toggleMenu(open) {
     var o = open === undefined ? els.menu.hidden : open;
     els.menu.hidden = !o; els.addBtn.setAttribute('aria-expanded', String(o));
+    if (o) placeMenu(els.menu, els.addBtn);
   }
+  // メニューは画面に固定して出し、ボタンの右端にそろえたうえで画面の外にはみ出さないようにずらす。
+  // (Confluence の本文の枠が狭い・はみ出しを切る設定でも欠けないように)
+  function placeMenu(menu, btn) {
+    var r = btn.getBoundingClientRect(), vw = document.documentElement.clientWidth || innerWidth, vh = innerHeight, m = 8;
+    menu.style.position = 'fixed'; menu.style.right = 'auto'; menu.style.maxWidth = (vw - m * 2) + 'px';
+    menu.style.left = '0px'; menu.style.top = '0px';
+    var w = menu.offsetWidth, h = menu.offsetHeight;
+    var left = Math.max(m, Math.min(r.right - w, vw - w - m));
+    var top = r.bottom + 6;
+    if (top + h > vh - m && r.top - 6 - h >= m) top = r.top - 6 - h; // 下に入らなければ上に出す
+    menu.style.left = Math.round(left) + 'px'; menu.style.top = Math.round(top) + 'px';
+  }
+  function closeMenus() { if (!els.menu.hidden) toggleMenu(false); if (els.optMenu && !els.optMenu.hidden) toggleOpt(false); }
   function toggleOpt(open) {
     var o = open === undefined ? els.optMenu.hidden : open;
     els.optMenu.hidden = !o; els.optBtn.setAttribute('aria-expanded', String(o));
+    if (o) placeMenu(els.optMenu, els.optBtn);
   }
   function renderFoot() {
     if (!state.isOwner || !state.store) { els.foot.textContent = ''; return; }

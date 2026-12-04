@@ -1,5 +1,5 @@
 /*!
- * リファレンスボード for Confluence (Server / Data Center) — v1.3.2
+ * リファレンスボード for Confluence (Server / Data Center) — v1.3.3
  *
  * Pinterest のように画像・動画のリファレンスを集めて眺めるボード。
  *
@@ -28,7 +28,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.3.2';
+  var VERSION = '1.3.3';
   var CONFIG = {
     OWNER_USERNAME: '',                 // 自分のConfluenceユーザー名(一致する人だけ編集UIを表示)
     TARGET_PAGE_ID: '',                 // 保存先ページのID。空なら今開いているページ(追加専用ページから使うときに指定)
@@ -665,6 +665,10 @@
       if (!els.optMenu.hidden && (!w || !w.contains(els.optMenu))) toggleOpt(false);
     });
     root.addEventListener('keydown', function (e) { if (e.key === 'Escape' && (!els.menu.hidden || !els.optMenu.hidden)) { toggleMenu(false); toggleOpt(false); } });
+    // 固定位置のメニューはスクロールや幅の変化でボタンから離れるので、閉じる
+    window.addEventListener('scroll', function (e) { if (e.target && e.target.closest && root.contains(e.target)) return; closeMenus(); }, true);
+    window.addEventListener('resize', closeMenus);
+    document.addEventListener('click', function (e) { if (e.composedPath && e.composedPath().indexOf(hostEl) < 0) closeMenus(); });
     els.file.addEventListener('change', function () { var f = Array.prototype.slice.call(els.file.files || []); els.file.value = ''; if (f.length) addFiles(f); });
     app.querySelector('.rb-b-bm').addEventListener('click', openBookmarkletModal);
 
@@ -734,10 +738,25 @@
   function toggleMenu(open) {
     var o = open === undefined ? els.menu.hidden : open;
     els.menu.hidden = !o; els.addBtn.setAttribute('aria-expanded', String(o));
+    if (o) placeMenu(els.menu, els.addBtn);
   }
+  // メニューは画面に固定して出し、ボタンの右端にそろえたうえで画面の外にはみ出さないようにずらす。
+  // (Confluence の本文の枠が狭い・はみ出しを切る設定でも欠けないように)
+  function placeMenu(menu, btn) {
+    var r = btn.getBoundingClientRect(), vw = document.documentElement.clientWidth || innerWidth, vh = innerHeight, m = 8;
+    menu.style.position = 'fixed'; menu.style.right = 'auto'; menu.style.maxWidth = (vw - m * 2) + 'px';
+    menu.style.left = '0px'; menu.style.top = '0px';
+    var w = menu.offsetWidth, h = menu.offsetHeight;
+    var left = Math.max(m, Math.min(r.right - w, vw - w - m));
+    var top = r.bottom + 6;
+    if (top + h > vh - m && r.top - 6 - h >= m) top = r.top - 6 - h; // 下に入らなければ上に出す
+    menu.style.left = Math.round(left) + 'px'; menu.style.top = Math.round(top) + 'px';
+  }
+  function closeMenus() { if (!els.menu.hidden) toggleMenu(false); if (els.optMenu && !els.optMenu.hidden) toggleOpt(false); }
   function toggleOpt(open) {
     var o = open === undefined ? els.optMenu.hidden : open;
     els.optMenu.hidden = !o; els.optBtn.setAttribute('aria-expanded', String(o));
+    if (o) placeMenu(els.optMenu, els.optBtn);
   }
   function renderFoot() {
     if (!state.isOwner || !state.store) { els.foot.textContent = ''; return; }
@@ -1890,7 +1909,7 @@
       '.rb-btn-danger { color: var(--danger); }',
       '.rb-btn-danger:hover { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }',
       '.rb-menu-wrap { position: relative; }',
-      '.rb-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; width: 290px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 32px rgba(20,22,30,.14); padding: 6px; display: grid; gap: 2px; }',
+      '.rb-menu { position: fixed; z-index: 100000; width: 290px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 32px rgba(20,22,30,.14); padding: 6px; display: grid; gap: 2px; }',
       '.rb-menu button { display: flex; gap: 10px; align-items: flex-start; text-align: left; border: 0; background: transparent; padding: 10px; border-radius: 10px; color: var(--ink); font-size: 13.5px; font-weight: 700; }',
       '.rb-menu button svg { margin-top: 3px; color: var(--accent); flex: none; }',
       '.rb-menu button small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }',
