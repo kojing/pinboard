@@ -1,16 +1,19 @@
 <!--
- リファレンスボード 本体ページ用 HTMLマクロ (v1.3.3)
+ リファレンスボード 本体ページ用 HTMLマクロ (v1.4.0)
  1. reference-board.js を、置き場所にするConfluenceページ(例:「リンク集の部品」)に添付する
  2. 下の src の ASSET_PAGE_ID を、そのページのIDに書き換える
     (Confluence が /confluence などのパスの下にある場合は、先頭にそのパスも付ける)
  3. REF_BOARD_CONFIG を自分の設定に書き換える
- 4. JSを更新したら、添付を上書きして ?v= の数字を変える(ブラウザのキャッシュ対策)
+ 4. データ用のページ(例:「リファレンス データ」中身は空でよい)を作り、そのIDを SYNC_PAGE_ID に入れる
+    初めて開いたとき、このページに残っているデータをデータ用ページへ移します
+ 5. JSを更新したら、添付を上書きして ?v= の数字を変える(ブラウザのキャッシュ対策)
  ※ 画像はこのマクロを置いたページに添付されます(rb-xxxx.jpg など)
 -->
 <div id="ref-board-root"></div>
 <script>
   window.REF_BOARD_CONFIG = {
     OWNER_USERNAME: 'YOUR_USERNAME_HERE', // 自分のConfluenceユーザー名
+    SYNC_PAGE_ID: 'YOUR_DATA_PAGE_ID_HERE', // データを置く別ページのID(空ならこのページ自体。PC 間の同期にも使う)
     QUICK_ADD_PAGE_URL: '',               // 追加用ポップアップページのURL(使わないなら空 → このページで追加画面を開く)
     DEFAULT_TAGS: ['UI', 'モーション', '質感・マテリアル', 'タイポグラフィ', '配色', 'エフェクト', 'キャラクター', '背景・美術', '写真'],
     PINTEREST_SYNC: { repo: 'kojing/pinboard', path: 'data/pinterest/pinkojing.json', ref: 'main' }, // 開いたとき自動で取り込む。null で無効
@@ -22,4 +25,4 @@
     DISABLED_URLS: []
   };
 </script>
-<script src="/download/attachments/ASSET_PAGE_ID/reference-board.js?v=8"></script>
+<script src="/download/attachments/ASSET_PAGE_ID/reference-board.js?v=9"></script>

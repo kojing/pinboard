@@ -1,5 +1,5 @@
 /*!
- * リファレンスボード for Confluence (Server / Data Center) — v1.3.3
+ * リファレンスボード for Confluence (Server / Data Center) — v1.4.0
  *
  * Pinterest のように画像・動画のリファレンスを集めて眺めるボード。
  *
@@ -7,7 +7,8 @@
  *         ボードを置くページの HTML マクロに貼る。設定は埋め込みHTML側に書くので、このファイルは編集不要。
  *
  * 保存先
- *   メタ情報 … ページの Content Property(リンク集 v3 と同じ分割の仕組み。既定64分割 ≒ 1.9MB)
+ *   表示 … この PC の IndexedDB(reference-board)から。Confluence は索引だけ確かめ、変わっていたら読み直す
+ *   メタ情報 … データ用のページ(SYNC_PAGE_ID。空ならボードのページ)の Content Property(リンク集 v3 と同じ分割の仕組み。既定64分割 ≒ 1.9MB)
  *     ref-board-data        … 索引(タグ一覧)
  *     ref-board-data-00〜63 … 各リファレンスの情報(1個30,000バイトまで。SHARDS で変更)
  *   画像本体 … ドラッグ&ドロップ・貼り付け・「コピーして保存」したものは、ボードのページの添付ファイル
@@ -28,10 +29,11 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.3.3';
+  var VERSION = '1.4.0';
   var CONFIG = {
     OWNER_USERNAME: '',                 // 自分のConfluenceユーザー名(一致する人だけ編集UIを表示)
     TARGET_PAGE_ID: '',                 // 保存先ページのID。空なら今開いているページ(追加専用ページから使うときに指定)
+    SYNC_PAGE_ID: '',                   // データ(Content Property)を置く別のページのID。空ならボードのページ自体。PC 間の同期にも使う
     PROPERTY_KEY: 'ref-board-data',     // 索引のキー。本体は <KEY>-00〜 に分割保存(通常は変更しない)
     PINTEREST_SYNC: { repo: 'kojing/pinboard', path: 'data/pinterest/pinkojing.json', ref: 'main' }, // ボードを開いたとき GitHub から自動で取り込む元。null で使わない
     PINTEREST_CHECK_MINUTES: 10,        // 自動取り込みを確かめる間隔(同じブラウザで開き直したとき)
@@ -361,6 +363,15 @@
   var PARAMS = new URLSearchParams(location.search);
   var QUICK = PARAMS.get('rb_add') === '1';
   var PAGE_ID = CONFIG.TARGET_PAGE_ID ? String(CONFIG.TARGET_PAGE_ID) : getPageId();
+  // データの置き場所。ボードのページ(添付の画像を置く場所)とは分けられる
+  var DATA_PAGE_ID = CONFIG.SYNC_PAGE_ID ? String(CONFIG.SYNC_PAGE_ID) : PAGE_ID;
+  function makeSync() {
+    return RBSync.create({
+      pageId: DATA_PAGE_ID, key: CONFIG.PROPERTY_KEY, shards: CONFIG.SHARDS, fetch: cfFetch,
+      cacheKey: 'rb:' + location.host + ':' + DATA_PAGE_ID + ':' + CONFIG.PROPERTY_KEY,
+      legacyPageId: DATA_PAGE_ID !== PAGE_ID ? PAGE_ID : null
+    });
+  }
 
 /*@@BOARD@@*/
 

@@ -284,8 +284,10 @@
 
     // 保存先の読み込み
     if (!PAGE_ID) { setSt('保存先のページIDが分かりません。TARGET_PAGE_ID を設定してください。', true); return; }
-    st.store = LCStore.create(PAGE_ID, CONFIG.PROPERTY_KEY, cfFetch, CONFIG.SHARDS);
-    Promise.all([apiCurrentUser().catch(function () { return null; }), st.store.load(), apiPageInfo(PAGE_ID).catch(function () { return null; })]).then(function (r) {
+    st.store = makeSync();
+    // 重複の確認は、この PC に保存してあるボードの内容で行う(無ければ Confluence から読む)
+    var dataP = st.store.openLocal().then(function (d) { return d || st.store.refresh(false).then(function (res) { return res.data; }); });
+    Promise.all([apiCurrentUser().catch(function () { return null; }), dataP, apiPageInfo(PAGE_ID).catch(function () { return null; })]).then(function (r) {
       var u = r[0], data = r[1], info = r[2];
       var name = u && (u.username || u.name);
       st.owner = !!(u && CONFIG.OWNER_USERNAME && name === CONFIG.OWNER_USERNAME);

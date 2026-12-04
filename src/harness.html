@@ -44,6 +44,9 @@ iframe.popup { height: 640px; }
     <button class="btn" id="bReset">最初に戻す</button>
     <button class="btn" id="b300">300件</button>
     <button class="btn" id="bFull">容量ぎりぎり</button>
+    <span class="sep" aria-hidden="true"></span>
+    <button class="btn" id="bOther">別の PC で1件追加</button>
+    <button class="btn" id="bClearIdb">この PC の記録を消す</button>
   </div>
 
   <div class="grid">
@@ -85,7 +88,8 @@ iframe.popup { height: 640px; }
       </section>
 
       <section class="panel" data-pane="store" hidden>
-        <h2>Content Property（情報）</h2>
+        <h2>Content Property（データ用ページ「リファレンス データ」ID 800）</h2>
+        <p class="hint" id="syncInfo"></p>
         <table class="props"><thead><tr><th>キー</th><th>件数</th><th>バイト</th><th style="width:34%">30,000バイト中</th></tr></thead><tbody id="propRows"></tbody></table>
         <div class="total"><span>合計</span><b id="propTotal"></b></div>
         <h2>ページの添付ファイル（画像）</h2>
@@ -147,7 +151,7 @@ async function pngFromUrl(url, maxW) {
 }
 
 // ================= mock Confluence =================
-const PAGES = { '100': { title: 'リファレンス', space: 'KOJI', spaceName: '個人スペース' }, '900': { title: 'リファレンス追加', space: 'KOJI', spaceName: '個人スペース' } };
+const PAGES = { '100': { title: 'リファレンス', space: 'KOJI', spaceName: '個人スペース' }, '800': { title: 'リファレンス データ', space: 'KOJI', spaceName: '個人スペース' }, '900': { title: 'リファレンス追加', space: 'KOJI', spaceName: '個人スペース' } };
 const CF = { props: new Map(), atts: new Map(), user: 'kojing', space: '', nextId: 7001 };
 const log = [];
 function addLog(who, method, path, status) { log.push({ who, method, path, status }); if (log.length > 300) log.shift(); scheduleRender(); }
@@ -226,6 +230,7 @@ async function cfFetch(url, init, who) {
     const all = [...CF.props].filter(([k]) => k.startsWith(page + '|')).map(([k, p]) => ({ key: k.split('|')[1], value: p.value, version: { number: p.version } }));
     return done(res(200, { results: all.slice(start, start + lim) }));
   }
+  if (method === 'DELETE') { if (!canWrite) return done(res(403, {})); const had = CF.props.delete(pk(key)); scheduleRender(); return done(new Response(null, { status: had ? 204 : 404 })); }
   if (method === 'GET') { const p = CF.props.get(pk(key)); return done(p ? res(200, { key, value: p.value, version: { number: p.version } }) : res(404, {})); }
   if (!canWrite) return done(res(403, { message: '編集権限がありません' }));
   const body = JSON.parse(init.body);
@@ -300,6 +305,7 @@ const BOARD_EMBED = () => `<div id="ref-board-root"></div>
 <script>
   window.REF_BOARD_CONFIG = {
     OWNER_USERNAME: 'kojing',
+    SYNC_PAGE_ID: '800',
     QUICK_ADD_PAGE_URL: ${JSON.stringify(QUICK_URL)},
     DELETE_ATTACHMENTS: true,
     DISABLED_SPACES: ['PUBLICWIKI'],
@@ -309,7 +315,7 @@ const BOARD_EMBED = () => `<div id="ref-board-root"></div>
 <\/script>`;
 const QUICK_EMBED = `<div id="ref-board-root"></div>
 <script>
-  window.REF_BOARD_CONFIG = { OWNER_USERNAME: 'kojing', TARGET_PAGE_ID: '100' };
+  window.REF_BOARD_CONFIG = { OWNER_USERNAME: 'kojing', TARGET_PAGE_ID: '100', SYNC_PAGE_ID: '800' };
 <\/script>`;
 
 function openMain() {
@@ -368,34 +374,56 @@ function packShards(page, items, fillTo) {
   shards.forEach((v, i) => { if (v.items.length) CF.props.set(`${page}|ref-board-data-${String(i).padStart(2, '0')}`, { value: v, version: 1 }); });
 }
 const TAGS = ['UI', 'モーション', '質感・マテリアル', 'タイポグラフィ', '配色', 'エフェクト', 'キャラクター', '背景・美術', '写真', '要確認'];
-function clearBoard() { for (const k of [...CF.props.keys()]) if (k.startsWith('100|')) CF.props.delete(k); for (const a of CF.atts.values()) { URL.revokeObjectURL(a.url); } CF.atts.clear(); }
+function clearBoard() { for (const k of [...CF.props.keys()]) if (k.startsWith('100|') || k.startsWith('800|')) CF.props.delete(k); for (const a of CF.atts.values()) { URL.revokeObjectURL(a.url); } CF.atts.clear(); }
+// この PC(ブラウザ)の IndexedDB に保存したボードの内容を消す(新しい PC で開いたのと同じ状態にする)
+function clearIdb() {
+  return new Promise((res) => {
+    let r; try { r = indexedDB.open('reference-board', 1); } catch { res(); return; }
+    r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains('boards')) r.result.createObjectStore('boards'); };
+    r.onsuccess = () => { const d = r.result; try { const t = d.transaction('boards', 'readwrite'); t.objectStore('boards').clear(); t.oncomplete = () => { d.close(); res(); }; t.onerror = () => { d.close(); res(); }; } catch { d.close(); res(); } };
+    r.onerror = () => res();
+  });
+}
+const newRev = () => Date.now().toString(36) + '-' + hex(6);
+function seedData(page, list, tags, fillTo) {
+  CF.props.set(page + '|ref-board-data', { value: page === '800' ? { schema: 2, shards: SH, tags, rev: newRev(), updatedAt: new Date().toISOString() } : { schema: 2, shards: SH, tags }, version: 1 });
+  packShards(page, list, fillTo);
+}
+// 別の PC で1件追加したのと同じ: データ用ページの空いている領域に足し、同期の印(rev)を新しくする
+let otherSeq = 0;
+function otherPcAdd() {
+  otherSeq++;
+  const it = { id: 'o' + otherSeq + hex(5), kind: 'image', title: `別の PC で追加 ${otherSeq}`, tags: ['UI'], memo: '', src: IMG('other-pc-' + otherSeq, 900, 1200), w: 900, h: 1200, createdAt: new Date().toISOString() };
+  let k = 0; while (k < SH) { const key = `800|ref-board-data-${String(k).padStart(2, '0')}`, p = CF.props.get(key); if (!p || bytes(p.value) < 29000) { if (p) { p.value.items.push(it); p.version++; } else CF.props.set(key, { value: { items: [it] }, version: 1 }); break; } k++; }
+  const m = CF.props.get('800|ref-board-data');
+  if (m) { m.value.rev = newRev(); m.value.updatedAt = new Date().toISOString(); m.version++; } else CF.props.set('800|ref-board-data', { value: { schema: 2, shards: SH, rev: newRev(), updatedAt: new Date().toISOString() }, version: 1 });
+  addLog('別のPC', 'PUT', `データ用ページに「${it.title}」を追加（同期の印を更新）`, 200);
+}
 let resetting = false;
 async function reset() {
   if (resetting) return; resetting = true;
-  clearBoard(); log.length = 0; ghReset();
+  clearBoard(); log.length = 0; ghReset(); await clearIdb();
   try { Object.keys(localStorage).filter((k) => /^rb-/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch {}
-  CF.props.set('100|ref-board-data', { value: { schema: 2, shards: SH, tags: TAGS }, version: 1 });
-  packShards('100', await sampleItems());
+  // 以前の版と同じく、データがボードのページ(100)にある状態から始める。初めて開くとデータ用ページ(800)へ移す
+  seedData('100', await sampleItems(), TAGS);
   $('selUser').value = 'kojing'; $('selSpace').value = '';
   openMain(); loadWeb(); $('popupFrame').srcdoc = '<p style="font:13px system-ui;color:#777;padding:16px">上のWebページで「ブックマークレットを押す」と、ここに追加画面が開きます。</p>';
   resetting = false;
 }
 async function make300() {
-  clearBoard();
+  clearBoard(); await clearIdb();
   const kinds = ['UI', 'モーション', '質感・マテリアル', 'エフェクト', '配色', '背景・美術'];
   const ratios = [[1200, 900], [900, 1350], [1080, 1080], [1600, 900], [800, 1400], [1000, 1250]];
   const list = Array.from({ length: 300 }, (_, i) => {
     const [w, h] = ratios[i % ratios.length];
     return { id: id(), kind: 'image', title: i % 4 ? `サンプル ${i + 1}` : '', tags: [kinds[i % kinds.length]], memo: '', src: IMG('s' + i, w, h), w, h, page: `https://dribbble.example/shots/${i}`, createdAt: at(i) };
   });
-  CF.props.set('100|ref-board-data', { value: { schema: 2, shards: SH, tags: kinds }, version: 1 });
-  packShards('100', list); openMain();
+  seedData('800', list, kinds); openMain();
 }
-function makeFull() {
-  clearBoard();
+async function makeFull() {
+  clearBoard(); await clearIdb();
   const list = Array.from({ length: 16000 }, (_, i) => ({ id: id(), kind: 'image', title: `容量テスト ${i + 1}`, tags: ['要確認'], memo: 'メモ', src: IMG('full' + i, 1000, 1000), w: 1000, h: 1000, createdAt: at(i) }));
-  CF.props.set('100|ref-board-data', { value: { schema: 2, shards: SH, tags: ['要確認'] }, version: 1 });
-  packShards('100', list, 30000); openMain();
+  seedData('800', list, ['要確認'], 30000); openMain();
 }
 
 // ================= mock web page (for the bookmarklet) =================
@@ -472,12 +500,15 @@ function renderSide() {
   const rows = []; let total = 0;
   const keys = ['ref-board-data', ...Array.from({ length: SH }, (_, i) => 'ref-board-data-' + String(i).padStart(2, '0'))];
   for (const k of keys) {
-    const p = CF.props.get('100|' + k); const b = p ? bytes(p.value) : 0; if (k !== 'ref-board-data') total += b;
+    const p = CF.props.get('800|' + k); const b = p ? bytes(p.value) : 0; if (k !== 'ref-board-data') total += b;
     const cnt = p && p.value && Array.isArray(p.value.items) ? p.value.items.length : (p ? '–' : '');
     const pct = Math.min(100, b / 30000 * 100), cls = b > 30000 ? 'full' : b > 27000 ? 'hot' : '';
     rows.push(`<tr><td class="k">${k === 'ref-board-data' ? 'ref-board-data（索引）' : k.slice(-2)}</td><td>${p ? cnt : '<span class="hint">–</span>'}</td><td>${p ? b.toLocaleString() : ''}</td><td>${p ? `<div class="meter"><i class="${cls}" style="width:${pct}%"></i></div>` : ''}</td></tr>`);
   }
   $('propRows').innerHTML = rows.join('');
+  const legacy = [...CF.props.keys()].filter((k) => k.startsWith('100|'));
+  const meta = CF.props.get('800|ref-board-data');
+  $('syncInfo').innerHTML = `データ用ページの同期の印: <b>${meta && meta.value.rev ? esc(meta.value.rev) : '—'}</b><br>ボードのページ(100)に残る古いデータ: <b>${legacy.length ? legacy.length + '個' : 'なし'}</b>`;
   $('propTotal').textContent = `${(total / 1024).toFixed(1)} KB / ${(SH * 30000 / 1024).toFixed(1)} KB（${SH}×30,000バイト）`;
   const atts = [...CF.atts.values()].reverse();
   $('atts').innerHTML = atts.map((a) => `<li class="${a.trash ? 'trash' : ''}"><img src="${a.url}" alt=""><span class="n" title="${esc(a.name)}">${esc(a.name)}</span><span class="s">${a.trash ? 'ゴミ箱' : Math.max(1, Math.round(a.size / 1024)) + ' KB'}</span></li>`).join('') || '<li><span></span><span class="hint">添付はありません</span><span></span></li>';
@@ -526,6 +557,14 @@ const CHECKS = [
     ['入力中は反応しない', '検索欄やタイトル欄で e・s・c などを打っても、ショートカットは動きません。'],
     ['詳細・モーダルを開いている間は反応しない', '詳細で e を押しても編集画面に移りません。← → と Esc はボード側で使えます。'],
   ]],
+  ['この PC の保存と PC 間の同期', [
+    ['初めて開くとデータ用ページへ移す', '「最初に戻す」直後は、データがボードのページ(100)にある以前の形です。開くと「データを別ページに移しました」と出て、「保存先」のデータ用ページ(800)に入ります。'],
+    ['2回目からは索引だけ読む', '「ページを開き直す」→ 通信ログの Confluence の読み込みが ref-board-data(索引)1回だけで、すぐ表示されます。'],
+    ['別の PC の変更を読み込む', '「別の PC で1件追加」→「ページを開き直す」で「別の PC の変更を読み込みました」と出て、1件増えます。'],
+    ['新しい PC は全部読む', '「この PC の記録を消す」→「ページを開き直す」で、「この PC では初回だけ時間がかかります」と出て全部を読みます。'],
+    ['Confluence に送れなくてもこの PC には残る', '詳細から1件削除した直後に「ページを開き直す」と、削除したままの状態で開きます(この PC の記録から表示)。'],
+    ['古いデータを消す', '移したあと、歯車 →「元のページの古いデータを消す」で、「保存先」のボードのページに残る古いデータが「なし」になります。'],
+  ]],
   ['Pinterest の自動取り込み', [
     ['トークンを設定して取り込む', 'ボードの歯車 →「Pinterest」を押し、トークン欄に github_pat_ で始まる文字（模擬なので github_pat_ のあとに20文字以上なら何でも可）を入れて「保存して取り込む」。5件が追加され、ボタンの点が緑になります。'],
     ['変化がないときは読み込まない', '「ページを開き直す」→ 通信ログの api.github.com が「変化なし 304」になり、何も追加されません（10分以内の開き直しでは確認自体をしません。確かめるときは歯車 →「Pinterest」→「今すぐ確認」）。'],
@@ -561,7 +600,9 @@ document.querySelectorAll('.tab').forEach((t) => t.onclick = () => {
   lsSet('rbv1-tab', t.dataset.tab);
 });
 $('bOpen').onclick = openMain; $('selUser').onchange = openMain; $('selSpace').onchange = openMain;
-$('bReset').onclick = reset; $('b300').onclick = make300; $('bFull').onclick = makeFull;
+$('bReset').onclick = reset;
+$('bOther').onclick = otherPcAdd;
+$('bClearIdb').onclick = async () => { await clearIdb(); addLog('この PC', 'DEL', 'IndexedDB のボードの記録を消しました（次に開くと Confluence から全部読む）', 200); }; $('b300').onclick = make300; $('bFull').onclick = makeFull;
 $('bBm').onclick = runBookmarklet;
 $('simDrop').onclick = () => simDrop(false); $('simDropBig').onclick = () => simDrop(true);
 $('simPin').onclick = () => { ghAddPins(3); addLog('GitHub', 'PUSH', `Actions が pinkojing.json を更新（${GH.items.length}件）`, 200); };

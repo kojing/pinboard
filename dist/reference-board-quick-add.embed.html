@@ -1,5 +1,5 @@
 <!--
- リファレンスボード 追加用ポップアップページ用 HTMLマクロ (任意・v1.3.3)
+ リファレンスボード 追加用ポップアップページ用 HTMLマクロ (任意・v1.4.0)
  ボードのページは画像の一覧を読み込むので、ブックマークレットの追加画面を軽くしたいときに使う。
  1. 新しいページ(例:「リファレンス追加」)を作り、このHTMLを HTMLマクロに貼る
  2. TARGET_PAGE_ID にボードのページID、ASSET_PAGE_ID に JS を添付したページのIDを入れる
@@ -11,7 +11,8 @@
   window.REF_BOARD_CONFIG = {
     OWNER_USERNAME: 'YOUR_USERNAME_HERE',
     TARGET_PAGE_ID: 'YOUR_BOARD_PAGE_ID_HERE',
+    SYNC_PAGE_ID: 'YOUR_DATA_PAGE_ID_HERE', // ボード側と同じ
     SHARDS: 64                            // ボード側と同じ数にする
   };
 </script>
-<script src="/download/attachments/ASSET_PAGE_ID/reference-board.js?v=8"></script>
+<script src="/download/attachments/ASSET_PAGE_ID/reference-board.js?v=9"></script>

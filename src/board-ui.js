@@ -31,6 +31,7 @@
               '<button type="button" class="rb-b-pin" data-opt="pin" hidden><i class="rb-pin-dot"></i><span>Pinterest<small class="rb-pin-sub">自動取り込みの設定</small></span></button>' +
               '<button type="button" data-opt="import">' + ICON.importI + '<span>インポート<small>JSON から取り込む</small></span></button>' +
               '<button type="button" data-opt="export">' + ICON.exportI + '<span>エクスポート<small>JSON に書き出す(添付の画像は含まない)</small></span></button>' +
+              '<button type="button" data-opt="legacy" hidden>' + ICON.trash + '<span>元のページの古いデータを消す<small>データ用ページへ移したあとの片付け</small></span></button>' +
             '</div>' +
           '</div>' +
           '<div class="rb-menu-wrap">' +
@@ -96,7 +97,7 @@
       var b = e.target.closest('button[data-opt]'); if (!b) return;
       toggleOpt(false);
       var k = b.getAttribute('data-opt');
-      if (k === 'pin') openPinterestModal(); else if (k === 'import') openImportModal(); else exportJson();
+      if (k === 'pin') openPinterestModal(); else if (k === 'import') openImportModal(); else if (k === 'legacy') openLegacyModal(); else exportJson();
     });
     root.addEventListener('click', function (e) {
       var w = e.target.closest('.rb-menu-wrap');
@@ -134,23 +135,47 @@
 
     if (!PAGE_ID) { setStatus('ページIDが取得できませんでした。ページを保存してから開いてください。', true); return; }
     setStatus('読み込み中…');
-    state.store = LCStore.create(PAGE_ID, CONFIG.PROPERTY_KEY, cfFetch, CONFIG.SHARDS);
+    state.store = makeSync();
     var userP = apiCurrentUser().catch(function () { return null; });
-    Promise.all([userP, state.store.load()]).then(function (r) {
-      var u = r[0], data = r[1];
+    // 1) この PC に保存してある内容をすぐ表示する
+    var localP = state.store.openLocal().then(function (data) {
+      if (data) { applyData(data); renderTags(); render(); }
+      return data;
+    });
+    Promise.all([userP, localP]).then(async function (r) {
+      var u = r[0], cached = r[1];
       var name = u && (u.username || u.name);
       state.isOwner = !!(u && CONFIG.OWNER_USERNAME && name === CONFIG.OWNER_USERNAME && !isEditDisabledHere());
-      applyData(data);
       els.actions.hidden = !state.isOwner;
       if (state.isOwner) enableDrop();
-      setStatus(state.items.length ? '' : (state.isOwner ? '' : 'まだリファレンスがありません'));
-      renderTags(); render(); renderFoot();
-      if (state.isOwner && CONFIG.PINTEREST_SYNC) { app.querySelector('.rb-b-pin').hidden = false; drawPinDot(); pinterestSync(false); }
+      if (!cached) setStatus('Confluence から読み込み中…(この PC では初回だけ時間がかかります)');
+      // 2) データ用ページの索引を確かめ、別の PC で変わっていたら読み直す
+      try {
+        var res = await state.store.refresh(state.isOwner);
+        if (res.changed) {
+          applyData(res.data); renderTags(); render();
+          if (res.migrated != null) showToast('データを別ページに移しました(' + res.migrated + '件)。歯車から元のページの古いデータを消せます', false, 8000);
+          else if (cached) showToast('別の PC の変更を読み込みました');
+        }
+        setStatus(state.items.length || state.isOwner ? '' : 'まだリファレンスがありません');
+      } catch (err) {
+        console.error(err);
+        if (cached) setStatus('Confluence と同期できませんでした。この PC に保存してある内容を表示しています(' + err.message + ')', true);
+        else { setStatus('読み込みに失敗しました: ' + err.message, true); if (!state.items.length) render(); }
+      }
+      state.loadedAt = Date.now();
+      renderFoot(); drawLegacyMenu();
+      // 3) Pinterest の取り込みは、表示と同期が終わってから
+      if (state.isOwner && CONFIG.PINTEREST_SYNC) {
+        app.querySelector('.rb-b-pin').hidden = false; drawPinDot();
+        setTimeout(function () { pinterestSync(false); }, 1500);
+      }
     }).catch(function (err) {
       console.error(err);
       setStatus('読み込みに失敗しました: ' + err.message, true);
     });
   }
+
 
   function applyData(data) {
     state.items = (data.items || []).filter(function (x) { return x && x.id && (x.src || (x.att && x.att.n)); });
@@ -161,18 +186,20 @@
   // 別のタブ(追加用ポップアップなど)で増えた分を、戻ってきたときに反映する
   function refreshIfStale() {
     if (!state.store || state.busy || !els.overlay.hidden || !els.lb.hidden || Date.now() - state.loadedAt < 2000) return;
-    var before = state.items.map(function (x) { return x.id; }).join();
-    state.store.load().then(function (data) {
-      applyData(data);
-      if (state.items.map(function (x) { return x.id; }).join() !== before) { renderTags(); render(); renderFoot(); showToast('最新の状態を読み込みました'); }
+    state.loadedAt = Date.now();
+    state.store.refresh(state.isOwner).then(function (res) {
+      if (!res.changed) return;
+      var before = state.items.map(function (x) { return x.id; }).join();
+      applyData(res.data); renderTags(); render(); renderFoot();
+      if (state.items.map(function (x) { return x.id; }).join() !== before) showToast('最新の状態を読み込みました');
     }).catch(function () {});
   }
 
   function setStatus(msg, isError) { els.status.textContent = msg || ''; els.status.className = 'rb-status' + (isError ? ' is-error' : ''); }
   var toastTimer = 0;
-  function showToast(msg, isError) {
+  function showToast(msg, isError, ms) {
     els.toast.textContent = msg; els.toast.className = 'rb-toast' + (isError ? ' is-error' : ''); els.toast.hidden = false;
-    clearTimeout(toastTimer); toastTimer = setTimeout(function () { els.toast.hidden = true; }, isError ? 6000 : 2600);
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { els.toast.hidden = true; }, ms || (isError ? 6000 : 2600));
   }
   function toggleMenu(open) {
     var o = open === undefined ? els.menu.hidden : open;
@@ -192,6 +219,24 @@
     menu.style.left = Math.round(left) + 'px'; menu.style.top = Math.round(top) + 'px';
   }
   function closeMenus() { if (!els.menu.hidden) toggleMenu(false); if (els.optMenu && !els.optMenu.hidden) toggleOpt(false); }
+  function drawLegacyMenu() {
+    var b = els.app.querySelector('[data-opt="legacy"]'); if (!b) return;
+    var m = state.store.meta() || {};
+    b.hidden = !(state.isOwner && m.migratedFrom && m.migratedFrom === String(PAGE_ID) && !m.legacyCleared);
+  }
+  function openLegacyModal() {
+    openModal(
+      '<div class="rb-mhead"><h3>元のページの古いデータを消しますか？</h3></div>' +
+      '<div class="rb-mbody"><p>このボードのページに残っている、以前の保存データ(Content Property <code>' + esc(CONFIG.PROPERTY_KEY) + '</code> と分割分)を削除します。データはすでにデータ用のページ(ID ' + esc(DATA_PAGE_ID) + ')に移してあり、ボードの表示は変わりません。</p>' +
+      '<p class="rb-note">Content Property はゴミ箱に入らず、元に戻せません。念のため先に歯車 →「エクスポート」で書き出しておくと安心です。画像の添付は消えません。</p></div>' +
+      '<div class="rb-mfoot"><button type="button" class="rb-btn rb-m-cancel">キャンセル</button><button type="button" class="rb-btn rb-btn-danger rb-m-ok">古いデータを消す</button></div>');
+    els.modal.querySelector('.rb-m-cancel').onclick = closeModal;
+    els.modal.querySelector('.rb-m-ok').onclick = async function () {
+      var b = this; b.disabled = true; b.textContent = '削除中…'; state.busy = true;
+      try { var n = await state.store.clearLegacy(); state.busy = false; closeModal(); drawLegacyMenu(); showToast('元のページの古いデータを消しました(' + n + '個)'); }
+      catch (err) { state.busy = false; b.disabled = false; b.textContent = '古いデータを消す'; modalError(err.message); }
+    };
+  }
   function toggleOpt(open) {
     var o = open === undefined ? els.optMenu.hidden : open;
     els.optMenu.hidden = !o; els.optBtn.setAttribute('aria-expanded', String(o));
@@ -202,7 +247,9 @@
     var u = state.store.usage();
     var pct = Math.round(u.used / u.total * 100);
     var atts = state.items.filter(function (x) { return x.att; }).length;
-    els.foot.innerHTML = '<span>情報の保存領域 ' + pct + '% 使用(' + state.items.length + '件・うち添付 ' + atts + '件)</span><span>v' + VERSION + '</span>';
+    var ss = state.store.status ? state.store.status() : {};
+    var sync = ss.pending ? '<b class="rb-foot-pend">未送信の変更あり</b>' : ss.updatedAt ? '最終同期 ' + esc(fmtDateTime(ss.updatedAt)) : '';
+    els.foot.innerHTML = '<span>情報の保存領域 ' + pct + '% 使用(' + state.items.length + '件・うち添付 ' + atts + '件)' + (sync ? '・' + sync : '') + '</span><span>v' + VERSION + '</span>';
     els.foot.classList.toggle('is-warn', pct >= 85);
   }
 
@@ -210,14 +257,18 @@
   function persist(msg) {
     renderTags(); render();
     setStatus('保存中…');
-    return state.store.sync(state.items, state.tags).then(function () {
+    return state.store.sync(state.items, state.tags).then(function (r) {
+      // 別の PC の変更と重ねて保存したときは、重ねた結果を表示し直す
+      if (r && r.rebased) { var v = state.store.view(); if (v) { applyData(v); renderTags(); render(); } }
       setStatus(''); renderFoot(); state.loadedAt = Date.now();
       if (msg) showToast(msg);
       return true;
     }).catch(function (err) {
       console.error(err);
-      setStatus('保存に失敗しました: ' + String(err.message).replace('不要なリンク', '不要なリファレンス'), true);
-      return state.store.load().then(function (d) { applyData(d); renderTags(); render(); renderFoot(); return false; }, function () { return false; });
+      // この PC(IndexedDB)には保存済み。Confluence に送れなかった分は、次に開いたときや次の保存で送り直す
+      setStatus('Confluence に保存できませんでした。この PC には保存してあり、あとで送り直します(' + String(err.message).replace('不要なリンク', '不要なリファレンス') + ')', true);
+      renderFoot();
+      return false;
     });
   }
   // 情報の保存領域(分割数×30,000バイト)がほぼいっぱいなら、画像を添付する前に止める

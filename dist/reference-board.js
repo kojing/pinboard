@@ -1,5 +1,5 @@
 /*!
- * リファレンスボード for Confluence (Server / Data Center) — v1.3.3
+ * リファレンスボード for Confluence (Server / Data Center) — v1.4.0
  *
  * Pinterest のように画像・動画のリファレンスを集めて眺めるボード。
  *
@@ -7,7 +7,8 @@
  *         ボードを置くページの HTML マクロに貼る。設定は埋め込みHTML側に書くので、このファイルは編集不要。
  *
  * 保存先
- *   メタ情報 … ページの Content Property(リンク集 v3 と同じ分割の仕組み。既定64分割 ≒ 1.9MB)
+ *   表示 … この PC の IndexedDB(reference-board)から。Confluence は索引だけ確かめ、変わっていたら読み直す
+ *   メタ情報 … データ用のページ(SYNC_PAGE_ID。空ならボードのページ)の Content Property(リンク集 v3 と同じ分割の仕組み。既定64分割 ≒ 1.9MB)
  *     ref-board-data        … 索引(タグ一覧)
  *     ref-board-data-00〜63 … 各リファレンスの情報(1個30,000バイトまで。SHARDS で変更)
  *   画像本体 … ドラッグ&ドロップ・貼り付け・「コピーして保存」したものは、ボードのページの添付ファイル
@@ -28,10 +29,11 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.3.3';
+  var VERSION = '1.4.0';
   var CONFIG = {
     OWNER_USERNAME: '',                 // 自分のConfluenceユーザー名(一致する人だけ編集UIを表示)
     TARGET_PAGE_ID: '',                 // 保存先ページのID。空なら今開いているページ(追加専用ページから使うときに指定)
+    SYNC_PAGE_ID: '',                   // データ(Content Property)を置く別のページのID。空ならボードのページ自体。PC 間の同期にも使う
     PROPERTY_KEY: 'ref-board-data',     // 索引のキー。本体は <KEY>-00〜 に分割保存(通常は変更しない)
     PINTEREST_SYNC: { repo: 'kojing/pinboard', path: 'data/pinterest/pinkojing.json', ref: 'main' }, // ボードを開いたとき GitHub から自動で取り込む元。null で使わない
     PINTEREST_CHECK_MINUTES: 10,        // 自動取り込みを確かめる間隔(同じブラウザで開き直したとき)
@@ -244,15 +246,239 @@
         }
       }
 
+      // 索引だけを読む(同期の確認用。軽い)
+      async function peekMeta() { var g = await getOne(metaKey); return g.value && typeof g.value === 'object' ? g.value : null; }
+      // 手元(IndexedDB)に保存して、次に開いたときに Confluence を読まずに続きから書けるようにする
+      function exportState() {
+        return { shardOf: Array.from(st.shardOf), shardBytes: st.shardBytes.slice(0, SHARDS), meta: st.meta, tagsSnap: st.tagsSnap };
+      }
+      function importState(s, items) {
+        s = s || {};
+        st.meta = s.meta || {}; st.shardOf = new Map(s.shardOf || []); st.shardBytes = (s.shardBytes || []).slice();
+        st.snap = new Map(); st.legacy = null; st.tagsSnap = s.tagsSnap == null ? null : s.tagsSnap;
+        (items || []).forEach(function (x) { if (st.shardOf.has(x.id)) st.snap.set(x.id, JSON.stringify(x)); });
+      }
+      // このキーの Content Property をすべて消す(移行したあとの古いデータの片付け用)
+      async function destroy() {
+        var props = await listAll(), n = 0;
+        for (var k in props) {
+          if (k !== metaKey && k.indexOf(metaKey + '-') !== 0) continue;
+          var res = await f(base + '/' + encodeURIComponent(k), { method: 'DELETE', credentials: 'same-origin', headers: { 'X-Atlassian-Token': 'nocheck' } });
+          if (!res.ok && res.status !== 404) throw new Error('Confluence HTTP ' + res.status + '(' + k + ' を消せませんでした)');
+          n++;
+        }
+        st.meta = {}; st.shardOf = new Map(); st.snap = new Map(); st.shardBytes = [];
+        return n;
+      }
       function usage() {
         var used = 0; for (var i = 0; i < SHARDS; i++) used += st.shardBytes[i] || 0;
         return { used: used, total: SHARDS * LIMIT };
       }
-      return { shards: SHARDS, load: load, migrate: migrate, needsMigration: function () { return !!st.legacy; }, sync: sync, addItems: addItems, mutateMeta: mutateMeta, usage: usage, meta: function () { return st.meta; } };
+      return { shards: SHARDS, peekMeta: peekMeta, exportState: exportState, importState: importState, destroy: destroy, load: load, migrate: migrate, needsMigration: function () { return !!st.legacy; }, sync: sync, addItems: addItems, mutateMeta: mutateMeta, usage: usage, meta: function () { return st.meta; } };
     }
     return { create: create, SHARDS: DEFAULT_SHARDS, LIMIT: LIMIT };
   })();
   // END LC STORE
+
+  // ==================================================================
+  // 手元(IndexedDB)と Confluence の同期
+  //  ・画面はこの PC の IndexedDB に保存した内容からすぐ表示する(Confluence の分割データは読まない)
+  //  ・Confluence 側の保存先は「データ用のページ」(SYNC_PAGE_ID)の Content Property。ボードのページは軽いまま
+  //  ・開いたときはデータ用ページの索引(1個だけ)を読み、最終の同期(rev)が手元の記録と違うときだけ全部を読み直す
+  //  ・変更はまず IndexedDB に書き、すぐ後ろで Confluence に送る。送れなかった分は次に開いたときに送り直す
+  //  ・別の PC で先に更新されていたら、読み直したうえに手元の変更(追加・編集・削除)を重ねてから送る
+  // ==================================================================
+  var RBSync = (function () {
+    var DB_NAME = 'reference-board', OS = 'boards';
+    var dbp = null;
+    function db() {
+      if (dbp) return dbp;
+      dbp = new Promise(function (resolve, reject) {
+        if (!window.indexedDB) { reject(new Error('IndexedDB が使えません')); return; }
+        var r = indexedDB.open(DB_NAME, 1);
+        r.onupgradeneeded = function () { if (!r.result.objectStoreNames.contains(OS)) r.result.createObjectStore(OS); };
+        r.onsuccess = function () { resolve(r.result); };
+        r.onerror = function () { reject(r.error); };
+        r.onblocked = function () { reject(new Error('IndexedDB を開けません(別のタブを閉じてください)')); };
+      });
+      dbp.catch(function () { dbp = null; });
+      return dbp;
+    }
+    async function idbGet(k) {
+      try {
+        var d = await db();
+        return await new Promise(function (res, rej) { var q = d.transaction(OS).objectStore(OS).get(k); q.onsuccess = function () { res(q.result || null); }; q.onerror = function () { rej(q.error); }; });
+      } catch (e) { console.warn('[reference-board] IndexedDB', e); return null; }
+    }
+    async function idbSet(k, v) {
+      try {
+        var d = await db();
+        await new Promise(function (res, rej) { var t = d.transaction(OS, 'readwrite'); t.objectStore(OS).put(v, k); t.oncomplete = function () { res(); }; t.onerror = function () { rej(t.error); }; t.onabort = function () { rej(t.error); }; });
+        return true;
+      } catch (e) { console.warn('[reference-board] IndexedDB', e); return false; }
+    }
+    function newRev() { return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
+    function byCreated(a, b) { return String(a.createdAt || '').localeCompare(String(b.createdAt || '')); }
+    function union(a, b) { var out = (a || []).slice(); (b || []).forEach(function (t) { if (out.indexOf(t) < 0) out.push(t); }); return out; }
+    // 同期済みの状態(mirror)から手元(local)への変更: 追加・編集した項目と、消した ID
+    function diff(mirror, local) {
+      var m = new Map(mirror.map(function (x) { return [x.id, JSON.stringify(x)]; }));
+      var lids = new Set(local.map(function (x) { return x.id; }));
+      return {
+        up: local.filter(function (x) { return m.get(x.id) !== JSON.stringify(x); }),
+        del: mirror.filter(function (x) { return !lids.has(x.id); }).map(function (x) { return x.id; })
+      };
+    }
+    function rebase(remote, p) {
+      var map = new Map(remote.map(function (x) { return [x.id, x]; }));
+      p.del.forEach(function (id) { map.delete(id); });
+      p.up.forEach(function (x) { map.set(x.id, x); });
+      return Array.from(map.values()).sort(byCreated);
+    }
+
+    // o: { pageId: データ用ページ, key, shards, fetch, cacheKey, legacyPageId: 以前データを置いていたページ(移行元) }
+    function create(o) {
+      var store = LCStore.create(o.pageId, o.key, o.fetch, o.shards);
+      var rec = null;          // { mirror: { items, tags, rev, updatedAt, state }, local: { items, tags } | null, savedAt }
+      var pushing = null, again = false, lastError = null;
+      function view() { var s = rec.local || rec.mirror; return { items: s.items.slice(), tags: s.tags ? s.tags.slice() : null, meta: store.meta() }; }
+      function save() { rec.savedAt = new Date().toISOString(); return idbSet(o.cacheKey, rec); }
+      function adopt(data) {
+        rec = rec || {};
+        rec.mirror = { items: data.items, tags: data.tags, rev: (data.meta && data.meta.rev) || '', updatedAt: (data.meta && data.meta.updatedAt) || '', state: store.exportState() };
+      }
+      async function stampRev(base) {
+        var rev = newRev(), now = new Date().toISOString(), raced = false;
+        await store.mutateMeta(function (m) { if ((m.rev || '') !== (base || '')) raced = true; m.rev = rev; m.updatedAt = now; m.schema = 2; m.shards = store.shards; });
+        // 自分の確認から書き込みまでの間に別の PC が書いていたら、その分を取りこぼさないよう次は読み直す
+        return { rev: raced ? '' : rev, updatedAt: now };
+      }
+
+      // 1) この PC の IndexedDB から。無ければ null
+      async function openLocal() {
+        var r = await idbGet(o.cacheKey);
+        if (!r || !r.mirror || !Array.isArray(r.mirror.items)) return null;
+        rec = r;
+        store.importState(rec.mirror.state, rec.mirror.items);
+        return view();
+      }
+
+      // 2) データ用ページの索引だけを読み、最終の同期が違えば全部を読み直す
+      async function refresh(canWrite) {
+        var meta = await store.peekMeta();
+        if (rec && meta && meta.rev && meta.rev === rec.mirror.rev) {
+          if (rec.local && canWrite) runPush().catch(function () {});
+          return { changed: false, data: view() };
+        }
+        if (!meta && o.legacyPageId && !(rec && rec.mirror.items.length)) {
+          if (canWrite) {
+            var moved = await migrateLegacy();
+            if (moved !== null) return { changed: true, data: view(), migrated: moved };
+          } else {
+            // 本人がまだ移していないときは、閲覧する人には元のページのデータを見せる
+            var od = await LCStore.create(o.legacyPageId, o.key, o.fetch, o.shards).load();
+            rec = { mirror: { items: od.items, tags: od.tags, rev: '', updatedAt: '', state: {} }, local: null };
+            await save();
+            return { changed: true, data: view() };
+          }
+        }
+        var p = rec && rec.local ? diff(rec.mirror.items, rec.local.items) : null, lt = rec && rec.local && rec.local.tags;
+        var data = await store.load();
+        adopt(data);
+        rec.local = p && (p.up.length || p.del.length) ? { items: rebase(data.items, p), tags: union(data.tags, lt) } : null;
+        if (canWrite && !rec.mirror.rev && (data.items.length || meta)) {
+          // 以前の版で保存したデータには同期の印が無いので付ける(次からは索引だけで済む)
+          var st = await stampRev(''); rec.mirror.rev = st.rev; rec.mirror.updatedAt = st.updatedAt; rec.mirror.state = store.exportState();
+        }
+        await save();
+        if (rec.local && canWrite) runPush().catch(function () {});
+        return { changed: true, data: view() };
+      }
+
+      // 以前ボードのページ自体に置いていたデータを、データ用ページへ移す(元のデータは残す)
+      async function migrateLegacy() {
+        var old = LCStore.create(o.legacyPageId, o.key, o.fetch, o.shards);
+        var data = await old.load();
+        if (!data.items.length && !(data.meta && Object.keys(data.meta).length)) return null;
+        await store.load();
+        if (data.items.length) await store.sync(data.items, data.tags || []);
+        var keep = data.meta && data.meta.pinterest;
+        await store.mutateMeta(function (m) { if (keep) m.pinterest = keep; m.migratedFrom = String(o.legacyPageId); m.migratedAt = new Date().toISOString(); m.legacyCleared = false; });
+        var st = await stampRev('');
+        adopt({ items: data.items.slice().sort(byCreated), tags: data.tags, meta: { rev: st.rev, updatedAt: st.updatedAt } });
+        rec.local = null;
+        await save();
+        return data.items.length;
+      }
+      async function clearLegacy() {
+        if (!o.legacyPageId) return 0;
+        var n = await LCStore.create(o.legacyPageId, o.key, o.fetch, o.shards).destroy();
+        await mutateMeta(function (m) { m.legacyCleared = true; });
+        return n;
+      }
+
+      // 3) 変更: IndexedDB に書いてから Confluence に送る
+      async function sync(items, tags) {
+        if (!rec) adopt({ items: [], tags: tags, meta: {} });
+        rec.local = { items: items.slice(), tags: tags ? tags.slice() : null };
+        await save();
+        return runPush();
+      }
+      var rebasedOnce = false;
+      function runPush() {
+        if (pushing) { again = true; return pushing; }
+        rebasedOnce = false;
+        pushing = (async function () {
+          try { do { again = false; await push(); } while (again); lastError = null; return { rebased: rebasedOnce }; }
+          catch (e) { lastError = e; throw e; }
+          finally { pushing = null; }
+        })();
+        return pushing;
+      }
+      async function push() {
+        if (!rec || !rec.local) return;
+        var meta = await store.peekMeta(), rebased = false;
+        if ((meta ? meta.rev || '' : '') !== (rec.mirror.rev || '') || (!meta && rec.mirror.items.length)) {
+          rebased = true;
+          var p = diff(rec.mirror.items, rec.local.items), lt = rec.local.tags;
+          adopt(await store.load());
+          rec.local = { items: rebase(rec.mirror.items, p), tags: union(rec.mirror.tags, lt) };
+        }
+        var target = rec.local;
+        if (rebased) rebasedOnce = true;
+        await store.sync(target.items, target.tags);
+        var st = await stampRev(rec.mirror.rev);
+        rec.mirror = { items: target.items, tags: target.tags, rev: st.rev, updatedAt: st.updatedAt, state: store.exportState() };
+        if (rec.local === target) rec.local = null;
+        await save();
+      }
+
+      // 追加画面用: ボードの手元の記録が最新なら差分として送り、そうでなければ足すだけ送ってボード側に読み直してもらう
+      async function addItems(newItems, tags) {
+        if (!rec) await openLocal();
+        var meta = await store.peekMeta();
+        if (rec && meta && meta.rev && meta.rev === rec.mirror.rev) {
+          var cur = rec.local || rec.mirror;
+          return sync(cur.items.concat(newItems).sort(byCreated), union(cur.tags, tags));
+        }
+        await store.addItems(newItems, tags);
+        await stampRev(meta ? meta.rev : '');
+        if (rec) { rec.mirror.rev = ''; await save(); }
+      }
+
+      async function mutateMeta(fn) {
+        var r = await store.mutateMeta(fn);
+        if (rec) { rec.mirror.state = store.exportState(); await save(); }
+        return r;
+      }
+      function status() {
+        return { updatedAt: rec ? rec.mirror.updatedAt : '', pending: !!(rec && rec.local), error: lastError, hasCache: !!rec };
+      }
+      return { openLocal: openLocal, refresh: refresh, sync: sync, addItems: addItems, mutateMeta: mutateMeta, clearLegacy: clearLegacy,
+        usage: store.usage, meta: store.meta, status: status, view: function () { return rec ? view() : null; }, flush: function () { return rec && rec.local ? runPush() : Promise.resolve(); } };
+    }
+    return { create: create };
+  })();
 
   // ==================================================================
   // 小物
@@ -558,6 +784,15 @@
   var PARAMS = new URLSearchParams(location.search);
   var QUICK = PARAMS.get('rb_add') === '1';
   var PAGE_ID = CONFIG.TARGET_PAGE_ID ? String(CONFIG.TARGET_PAGE_ID) : getPageId();
+  // データの置き場所。ボードのページ(添付の画像を置く場所)とは分けられる
+  var DATA_PAGE_ID = CONFIG.SYNC_PAGE_ID ? String(CONFIG.SYNC_PAGE_ID) : PAGE_ID;
+  function makeSync() {
+    return RBSync.create({
+      pageId: DATA_PAGE_ID, key: CONFIG.PROPERTY_KEY, shards: CONFIG.SHARDS, fetch: cfFetch,
+      cacheKey: 'rb:' + location.host + ':' + DATA_PAGE_ID + ':' + CONFIG.PROPERTY_KEY,
+      legacyPageId: DATA_PAGE_ID !== PAGE_ID ? PAGE_ID : null
+    });
+  }
 
   // ==================================================================
   // ボード本体
@@ -592,6 +827,7 @@
               '<button type="button" class="rb-b-pin" data-opt="pin" hidden><i class="rb-pin-dot"></i><span>Pinterest<small class="rb-pin-sub">自動取り込みの設定</small></span></button>' +
               '<button type="button" data-opt="import">' + ICON.importI + '<span>インポート<small>JSON から取り込む</small></span></button>' +
               '<button type="button" data-opt="export">' + ICON.exportI + '<span>エクスポート<small>JSON に書き出す(添付の画像は含まない)</small></span></button>' +
+              '<button type="button" data-opt="legacy" hidden>' + ICON.trash + '<span>元のページの古いデータを消す<small>データ用ページへ移したあとの片付け</small></span></button>' +
             '</div>' +
           '</div>' +
           '<div class="rb-menu-wrap">' +
@@ -657,7 +893,7 @@
       var b = e.target.closest('button[data-opt]'); if (!b) return;
       toggleOpt(false);
       var k = b.getAttribute('data-opt');
-      if (k === 'pin') openPinterestModal(); else if (k === 'import') openImportModal(); else exportJson();
+      if (k === 'pin') openPinterestModal(); else if (k === 'import') openImportModal(); else if (k === 'legacy') openLegacyModal(); else exportJson();
     });
     root.addEventListener('click', function (e) {
       var w = e.target.closest('.rb-menu-wrap');
@@ -695,23 +931,47 @@
 
     if (!PAGE_ID) { setStatus('ページIDが取得できませんでした。ページを保存してから開いてください。', true); return; }
     setStatus('読み込み中…');
-    state.store = LCStore.create(PAGE_ID, CONFIG.PROPERTY_KEY, cfFetch, CONFIG.SHARDS);
+    state.store = makeSync();
     var userP = apiCurrentUser().catch(function () { return null; });
-    Promise.all([userP, state.store.load()]).then(function (r) {
-      var u = r[0], data = r[1];
+    // 1) この PC に保存してある内容をすぐ表示する
+    var localP = state.store.openLocal().then(function (data) {
+      if (data) { applyData(data); renderTags(); render(); }
+      return data;
+    });
+    Promise.all([userP, localP]).then(async function (r) {
+      var u = r[0], cached = r[1];
       var name = u && (u.username || u.name);
       state.isOwner = !!(u && CONFIG.OWNER_USERNAME && name === CONFIG.OWNER_USERNAME && !isEditDisabledHere());
-      applyData(data);
       els.actions.hidden = !state.isOwner;
       if (state.isOwner) enableDrop();
-      setStatus(state.items.length ? '' : (state.isOwner ? '' : 'まだリファレンスがありません'));
-      renderTags(); render(); renderFoot();
-      if (state.isOwner && CONFIG.PINTEREST_SYNC) { app.querySelector('.rb-b-pin').hidden = false; drawPinDot(); pinterestSync(false); }
+      if (!cached) setStatus('Confluence から読み込み中…(この PC では初回だけ時間がかかります)');
+      // 2) データ用ページの索引を確かめ、別の PC で変わっていたら読み直す
+      try {
+        var res = await state.store.refresh(state.isOwner);
+        if (res.changed) {
+          applyData(res.data); renderTags(); render();
+          if (res.migrated != null) showToast('データを別ページに移しました(' + res.migrated + '件)。歯車から元のページの古いデータを消せます', false, 8000);
+          else if (cached) showToast('別の PC の変更を読み込みました');
+        }
+        setStatus(state.items.length || state.isOwner ? '' : 'まだリファレンスがありません');
+      } catch (err) {
+        console.error(err);
+        if (cached) setStatus('Confluence と同期できませんでした。この PC に保存してある内容を表示しています(' + err.message + ')', true);
+        else { setStatus('読み込みに失敗しました: ' + err.message, true); if (!state.items.length) render(); }
+      }
+      state.loadedAt = Date.now();
+      renderFoot(); drawLegacyMenu();
+      // 3) Pinterest の取り込みは、表示と同期が終わってから
+      if (state.isOwner && CONFIG.PINTEREST_SYNC) {
+        app.querySelector('.rb-b-pin').hidden = false; drawPinDot();
+        setTimeout(function () { pinterestSync(false); }, 1500);
+      }
     }).catch(function (err) {
       console.error(err);
       setStatus('読み込みに失敗しました: ' + err.message, true);
     });
   }
+
 
   function applyData(data) {
     state.items = (data.items || []).filter(function (x) { return x && x.id && (x.src || (x.att && x.att.n)); });
@@ -722,18 +982,20 @@
   // 別のタブ(追加用ポップアップなど)で増えた分を、戻ってきたときに反映する
   function refreshIfStale() {
     if (!state.store || state.busy || !els.overlay.hidden || !els.lb.hidden || Date.now() - state.loadedAt < 2000) return;
-    var before = state.items.map(function (x) { return x.id; }).join();
-    state.store.load().then(function (data) {
-      applyData(data);
-      if (state.items.map(function (x) { return x.id; }).join() !== before) { renderTags(); render(); renderFoot(); showToast('最新の状態を読み込みました'); }
+    state.loadedAt = Date.now();
+    state.store.refresh(state.isOwner).then(function (res) {
+      if (!res.changed) return;
+      var before = state.items.map(function (x) { return x.id; }).join();
+      applyData(res.data); renderTags(); render(); renderFoot();
+      if (state.items.map(function (x) { return x.id; }).join() !== before) showToast('最新の状態を読み込みました');
     }).catch(function () {});
   }
 
   function setStatus(msg, isError) { els.status.textContent = msg || ''; els.status.className = 'rb-status' + (isError ? ' is-error' : ''); }
   var toastTimer = 0;
-  function showToast(msg, isError) {
+  function showToast(msg, isError, ms) {
     els.toast.textContent = msg; els.toast.className = 'rb-toast' + (isError ? ' is-error' : ''); els.toast.hidden = false;
-    clearTimeout(toastTimer); toastTimer = setTimeout(function () { els.toast.hidden = true; }, isError ? 6000 : 2600);
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { els.toast.hidden = true; }, ms || (isError ? 6000 : 2600));
   }
   function toggleMenu(open) {
     var o = open === undefined ? els.menu.hidden : open;
@@ -753,6 +1015,24 @@
     menu.style.left = Math.round(left) + 'px'; menu.style.top = Math.round(top) + 'px';
   }
   function closeMenus() { if (!els.menu.hidden) toggleMenu(false); if (els.optMenu && !els.optMenu.hidden) toggleOpt(false); }
+  function drawLegacyMenu() {
+    var b = els.app.querySelector('[data-opt="legacy"]'); if (!b) return;
+    var m = state.store.meta() || {};
+    b.hidden = !(state.isOwner && m.migratedFrom && m.migratedFrom === String(PAGE_ID) && !m.legacyCleared);
+  }
+  function openLegacyModal() {
+    openModal(
+      '<div class="rb-mhead"><h3>元のページの古いデータを消しますか？</h3></div>' +
+      '<div class="rb-mbody"><p>このボードのページに残っている、以前の保存データ(Content Property <code>' + esc(CONFIG.PROPERTY_KEY) + '</code> と分割分)を削除します。データはすでにデータ用のページ(ID ' + esc(DATA_PAGE_ID) + ')に移してあり、ボードの表示は変わりません。</p>' +
+      '<p class="rb-note">Content Property はゴミ箱に入らず、元に戻せません。念のため先に歯車 →「エクスポート」で書き出しておくと安心です。画像の添付は消えません。</p></div>' +
+      '<div class="rb-mfoot"><button type="button" class="rb-btn rb-m-cancel">キャンセル</button><button type="button" class="rb-btn rb-btn-danger rb-m-ok">古いデータを消す</button></div>');
+    els.modal.querySelector('.rb-m-cancel').onclick = closeModal;
+    els.modal.querySelector('.rb-m-ok').onclick = async function () {
+      var b = this; b.disabled = true; b.textContent = '削除中…'; state.busy = true;
+      try { var n = await state.store.clearLegacy(); state.busy = false; closeModal(); drawLegacyMenu(); showToast('元のページの古いデータを消しました(' + n + '個)'); }
+      catch (err) { state.busy = false; b.disabled = false; b.textContent = '古いデータを消す'; modalError(err.message); }
+    };
+  }
   function toggleOpt(open) {
     var o = open === undefined ? els.optMenu.hidden : open;
     els.optMenu.hidden = !o; els.optBtn.setAttribute('aria-expanded', String(o));
@@ -763,7 +1043,9 @@
     var u = state.store.usage();
     var pct = Math.round(u.used / u.total * 100);
     var atts = state.items.filter(function (x) { return x.att; }).length;
-    els.foot.innerHTML = '<span>情報の保存領域 ' + pct + '% 使用(' + state.items.length + '件・うち添付 ' + atts + '件)</span><span>v' + VERSION + '</span>';
+    var ss = state.store.status ? state.store.status() : {};
+    var sync = ss.pending ? '<b class="rb-foot-pend">未送信の変更あり</b>' : ss.updatedAt ? '最終同期 ' + esc(fmtDateTime(ss.updatedAt)) : '';
+    els.foot.innerHTML = '<span>情報の保存領域 ' + pct + '% 使用(' + state.items.length + '件・うち添付 ' + atts + '件)' + (sync ? '・' + sync : '') + '</span><span>v' + VERSION + '</span>';
     els.foot.classList.toggle('is-warn', pct >= 85);
   }
 
@@ -771,14 +1053,18 @@
   function persist(msg) {
     renderTags(); render();
     setStatus('保存中…');
-    return state.store.sync(state.items, state.tags).then(function () {
+    return state.store.sync(state.items, state.tags).then(function (r) {
+      // 別の PC の変更と重ねて保存したときは、重ねた結果を表示し直す
+      if (r && r.rebased) { var v = state.store.view(); if (v) { applyData(v); renderTags(); render(); } }
       setStatus(''); renderFoot(); state.loadedAt = Date.now();
       if (msg) showToast(msg);
       return true;
     }).catch(function (err) {
       console.error(err);
-      setStatus('保存に失敗しました: ' + String(err.message).replace('不要なリンク', '不要なリファレンス'), true);
-      return state.store.load().then(function (d) { applyData(d); renderTags(); render(); renderFoot(); return false; }, function () { return false; });
+      // この PC(IndexedDB)には保存済み。Confluence に送れなかった分は、次に開いたときや次の保存で送り直す
+      setStatus('Confluence に保存できませんでした。この PC には保存してあり、あとで送り直します(' + String(err.message).replace('不要なリンク', '不要なリファレンス') + ')', true);
+      renderFoot();
+      return false;
     });
   }
   // 情報の保存領域(分割数×30,000バイト)がほぼいっぱいなら、画像を添付する前に止める
@@ -1809,8 +2095,10 @@
 
     // 保存先の読み込み
     if (!PAGE_ID) { setSt('保存先のページIDが分かりません。TARGET_PAGE_ID を設定してください。', true); return; }
-    st.store = LCStore.create(PAGE_ID, CONFIG.PROPERTY_KEY, cfFetch, CONFIG.SHARDS);
-    Promise.all([apiCurrentUser().catch(function () { return null; }), st.store.load(), apiPageInfo(PAGE_ID).catch(function () { return null; })]).then(function (r) {
+    st.store = makeSync();
+    // 重複の確認は、この PC に保存してあるボードの内容で行う(無ければ Confluence から読む)
+    var dataP = st.store.openLocal().then(function (d) { return d || st.store.refresh(false).then(function (res) { return res.data; }); });
+    Promise.all([apiCurrentUser().catch(function () { return null; }), dataP, apiPageInfo(PAGE_ID).catch(function () { return null; })]).then(function (r) {
       var u = r[0], data = r[1], info = r[2];
       var name = u && (u.username || u.name);
       st.owner = !!(u && CONFIG.OWNER_USERNAME && name === CONFIG.OWNER_USERNAME);
@@ -1962,6 +2250,7 @@
       '.rb-more { text-align: center; font-size: 12px; color: var(--faint); min-height: 1px; }',
       '.rb-foot { display: flex; justify-content: space-between; gap: 12px; font-size: 11.5px; color: var(--faint); }',
       '.rb-foot:empty { display: none; }',
+      '.rb-foot-pend { color: var(--warn); font-weight: 700; }',
       '.rb-foot.is-warn span:first-child { color: var(--warn); font-weight: 700; }',
       '.rb-drop { position: absolute; inset: -6px; z-index: 40; border-radius: 20px; border: 2px dashed var(--accent); background: rgba(238,237,252,.86); pointer-events: none; }',
       '.rb-drop-msg { position: sticky; top: 38vh; margin: 64px auto; width: max-content; max-width: 90%; display: grid; justify-items: center; gap: 4px; padding: 18px 26px; border-radius: 16px; background: var(--surface); box-shadow: 0 12px 32px rgba(20,22,30,.16); color: var(--muted); font-size: 12.5px; text-align: center; }',

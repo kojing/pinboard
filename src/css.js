@@ -89,6 +89,7 @@
       '.rb-more { text-align: center; font-size: 12px; color: var(--faint); min-height: 1px; }',
       '.rb-foot { display: flex; justify-content: space-between; gap: 12px; font-size: 11.5px; color: var(--faint); }',
       '.rb-foot:empty { display: none; }',
+      '.rb-foot-pend { color: var(--warn); font-weight: 700; }',
       '.rb-foot.is-warn span:first-child { color: var(--warn); font-weight: 700; }',
       '.rb-drop { position: absolute; inset: -6px; z-index: 40; border-radius: 20px; border: 2px dashed var(--accent); background: rgba(238,237,252,.86); pointer-events: none; }',
       '.rb-drop-msg { position: sticky; top: 38vh; margin: 64px auto; width: max-content; max-width: 90%; display: grid; justify-items: center; gap: 4px; padding: 18px 26px; border-radius: 16px; background: var(--surface); box-shadow: 0 12px 32px rgba(20,22,30,.16); color: var(--muted); font-size: 12.5px; text-align: center; }',

@@ -187,11 +187,35 @@
         }
       }
 
+      // 索引だけを読む(同期の確認用。軽い)
+      async function peekMeta() { var g = await getOne(metaKey); return g.value && typeof g.value === 'object' ? g.value : null; }
+      // 手元(IndexedDB)に保存して、次に開いたときに Confluence を読まずに続きから書けるようにする
+      function exportState() {
+        return { shardOf: Array.from(st.shardOf), shardBytes: st.shardBytes.slice(0, SHARDS), meta: st.meta, tagsSnap: st.tagsSnap };
+      }
+      function importState(s, items) {
+        s = s || {};
+        st.meta = s.meta || {}; st.shardOf = new Map(s.shardOf || []); st.shardBytes = (s.shardBytes || []).slice();
+        st.snap = new Map(); st.legacy = null; st.tagsSnap = s.tagsSnap == null ? null : s.tagsSnap;
+        (items || []).forEach(function (x) { if (st.shardOf.has(x.id)) st.snap.set(x.id, JSON.stringify(x)); });
+      }
+      // このキーの Content Property をすべて消す(移行したあとの古いデータの片付け用)
+      async function destroy() {
+        var props = await listAll(), n = 0;
+        for (var k in props) {
+          if (k !== metaKey && k.indexOf(metaKey + '-') !== 0) continue;
+          var res = await f(base + '/' + encodeURIComponent(k), { method: 'DELETE', credentials: 'same-origin', headers: { 'X-Atlassian-Token': 'nocheck' } });
+          if (!res.ok && res.status !== 404) throw new Error('Confluence HTTP ' + res.status + '(' + k + ' を消せませんでした)');
+          n++;
+        }
+        st.meta = {}; st.shardOf = new Map(); st.snap = new Map(); st.shardBytes = [];
+        return n;
+      }
       function usage() {
         var used = 0; for (var i = 0; i < SHARDS; i++) used += st.shardBytes[i] || 0;
         return { used: used, total: SHARDS * LIMIT };
       }
-      return { shards: SHARDS, load: load, migrate: migrate, needsMigration: function () { return !!st.legacy; }, sync: sync, addItems: addItems, mutateMeta: mutateMeta, usage: usage, meta: function () { return st.meta; } };
+      return { shards: SHARDS, peekMeta: peekMeta, exportState: exportState, importState: importState, destroy: destroy, load: load, migrate: migrate, needsMigration: function () { return !!st.legacy; }, sync: sync, addItems: addItems, mutateMeta: mutateMeta, usage: usage, meta: function () { return st.meta; } };
     }
     return { create: create, SHARDS: DEFAULT_SHARDS, LIMIT: LIMIT };
   })();

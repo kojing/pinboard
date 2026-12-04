@@ -16,13 +16,18 @@ Confluence (Server / Data Center) のページに置く、Pinterest 風のリフ
 
 1. `reference-board.js` を部品ページ(例:「リンク集の部品」)に添付する
 2. `reference-board.embed.html` の `ASSET_PAGE_ID` をそのページのIDに、`OWNER_USERNAME` を自分のユーザー名に書き換える
-3. ボードにするページに HTML マクロを置き、2 の内容を貼る
-4. ボードの「ブックマークレット」からブックマークを登録する
-5. JS を更新したら添付を上書きし、`?v=` の数字を上げる
+3. データ用のページ(例:「リファレンス データ」。中身は空でよい)を作り、そのIDを `SYNC_PAGE_ID` に入れる
+4. ボードにするページに HTML マクロを置き、2〜3 の内容を貼る
+5. ボードの「ブックマークレット」からブックマークを登録する
+6. JS を更新したら添付を上書きし、`?v=` の数字を上げる
 
 ## 保存先
 
-- 情報(タイトル・タグ・メモ・URL など): ページの Content Property `ref-board-data`(索引)と `ref-board-data-00〜63`(1個 30,000 バイトまで、既定64個 ≒ 1.9MB。`SHARDS` で最大99個)
+- 表示: 各 PC のブラウザの IndexedDB(`reference-board`)に保存した内容からすぐ表示する。Confluence の分割データは読まない
+- 同期: 開いたときにデータ用ページの索引 `ref-board-data` だけを読み、同期の印(`rev`・`updatedAt`)がその PC の記録と違うときだけ全部を読み直す。変更はまず IndexedDB に書き、すぐ Confluence に送る(送れなかった分は次に開いたときに送り直す)。別の PC で先に更新されていたら、読み直したうえに手元の追加・編集・削除を重ねて送る
+- Pinterest の自動取り込みは、表示と同期が終わってから行う
+- 情報(タイトル・タグ・メモ・URL など): データ用ページ(`SYNC_PAGE_ID`。空ならボードのページ)の Content Property `ref-board-data`(索引)と `ref-board-data-00〜63`(1個 30,000 バイトまで、既定64個 ≒ 1.9MB。`SHARDS` で最大99個)
+- 以前の版でボードのページに置いていたデータは、初めて開いたときにデータ用ページへ移す(元は残し、歯車 →「元のページの古いデータを消す」で消せる)
 - 画像本体: ボードのページの添付 `rb-<ID>.<拡張子>`、大きい画像は一覧用の `rb-<ID>-t.webp` も
 - URL で保存したもの(ブックマークレット・URL指定)は外部 URL をそのまま表示する
 
@@ -55,13 +60,14 @@ GitHub Actions が Pinterest(pinkojing)の ft ボードを毎日 3:17(日本時�
 ```
 pinboard/
 ├─ dist/                              配布物(build.py が作る。Confluence に置くのはここだけ)
-│  ├─ reference-board.js                本体(v1.3.3)
+│  ├─ reference-board.js                本体(v1.4.0)
 │  ├─ reference-board.embed.html        ボードのページの HTML マクロ
 │  ├─ reference-board-quick-add.embed.html  追加専用ページの HTML マクロ(任意)
 │  └─ reference-board-check.html        動作確認ページ(模擬 Confluence)
 ├─ src/                               ソース(build.py で 1 つの JS に組み立てる)
 │  ├─ board.js                          設定・共通処理・添付・画像処理・ショートカットの切り分け(外枠)
 │  ├─ lcstore.js                        保存モジュール(リンク集 v3 と共通、分割数を指定可)
+│  ├─ sync.js                           IndexedDB とデータ用ページの同期
 │  ├─ board-ui.js                       ボード・詳細・各モーダル
 │  ├─ quick.js                          ブックマークレットと追加画面
 │  ├─ css.js                            スタイル
@@ -104,6 +110,7 @@ Pinterest ft ─Actions(毎日)→ data/pinterest/pinkojing.json ─開いたと
 | `test/t10.py` | Pinterest の自動取り込み(トークン、変化なし、増分、閲覧のみ) |
 | `test/t11.py` | ファビコンとアイコンだけのボタン |
 | `test/t12.py` | 歯車のオプションメニュー |
+| `test/t14_sync.py` | IndexedDB からの表示、データ用ページへの移行、別の PC の変更の読み込みと重ね合わせ、古いデータの削除 |
 | `test/t13_menu_width.py` | 幅が狭いときもメニューが画面内に出る(引数でボードの幅) |
 
 ## 開発
