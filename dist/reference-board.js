@@ -1,5 +1,5 @@
 /*!
- * リファレンスボード for Confluence (Server / Data Center) — v1.4.0
+ * リファレンスボード for Confluence (Server / Data Center) — v1.4.1
  *
  * Pinterest のように画像・動画のリファレンスを集めて眺めるボード。
  *
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.4.0';
+  var VERSION = '1.4.1';
   var CONFIG = {
     OWNER_USERNAME: '',                 // 自分のConfluenceユーザー名(一致する人だけ編集UIを表示)
     TARGET_PAGE_ID: '',                 // 保存先ページのID。空なら今開いているページ(追加専用ページから使うときに指定)
@@ -732,8 +732,8 @@
   // ---------- ファビコン ----------
   // 石積み(2列で高さの違うカード)の形。追加画面は右下に + を重ねる
   var FAVICON_SVG = {
-    board: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#5B5BD6"/><g fill="#fff"><rect x="6" y="6" width="9" height="12" rx="2.2"/><rect x="6" y="20" width="9" height="6" rx="2.2"/><rect x="17" y="6" width="9" height="7" rx="2.2"/><rect x="17" y="15" width="9" height="11" rx="2.2"/></g></svg>',
-    add: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#5B5BD6"/><g fill="#fff"><rect x="6" y="6" width="9" height="12" rx="2.2"/><rect x="6" y="20" width="9" height="6" rx="2.2"/><rect x="17" y="6" width="9" height="7" rx="2.2"/></g><circle cx="21.5" cy="20.5" r="6.5" fill="#fff"/><path d="M21.5 17v7M18 20.5h7" stroke="#5B5BD6" stroke-width="2.2" stroke-linecap="round"/></svg>'
+    board: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#E0393E"/><g fill="#fff"><rect x="6" y="6" width="9" height="12" rx="2.2"/><rect x="6" y="20" width="9" height="6" rx="2.2"/><rect x="17" y="6" width="9" height="7" rx="2.2"/><rect x="17" y="15" width="9" height="11" rx="2.2"/></g></svg>',
+    add: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#E0393E"/><g fill="#fff"><rect x="6" y="6" width="9" height="12" rx="2.2"/><rect x="6" y="20" width="9" height="6" rx="2.2"/><rect x="17" y="6" width="9" height="7" rx="2.2"/></g><circle cx="21.5" cy="20.5" r="6.5" fill="#fff"/><path d="M21.5 17v7M18 20.5h7" stroke="#E0393E" stroke-width="2.2" stroke-linecap="round"/></svg>'
   };
   function setFavicon(kind) {
     if (!CONFIG.FAVICON) return;

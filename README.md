@@ -39,7 +39,7 @@ Confluence (Server / Data Center) のページに置く、Pinterest 風のリフ
 - 詳細からダウンロード(画像、動画はファイル形式のときのみ)
 - 検索、画像/動画の切り替え、タグで絞り込み
 - 歯車(オプション)に Pinterest の設定・JSON のインポート・エクスポートをまとめる。Pinterest の取り込みでエラーがあると歯車に赤い点
-- ボードのページのタブにボード用のアイコン(石積みの形)を付ける。追加画面は + 付きのアイコン(`FAVICON: false` で Confluence のまま)
+- ボードのページのタブにボード用の赤いアイコン(石積みの形)を付ける。追加画面は + 付きのアイコン(`FAVICON: false` で Confluence のまま)
 - Confluence のキーボードショートカット(e 編集、/ 検索 など)は一覧では使えて、ボードの入力欄での入力中と、詳細・モーダルを開いている間は反応しない
 
 ## Pinterest からの取り込み
@@ -60,7 +60,7 @@ GitHub Actions が Pinterest(pinkojing)の ft ボードを毎日 3:17(日本時�
 ```
 pinboard/
 ├─ dist/                              配布物(build.py が作る。Confluence に置くのはここだけ)
-│  ├─ reference-board.js                本体(v1.4.0)
+│  ├─ reference-board.js                本体(v1.4.1)
 │  ├─ reference-board.embed.html        ボードのページの HTML マクロ
 │  ├─ reference-board-quick-add.embed.html  追加専用ページの HTML マクロ(任意)
 │  └─ reference-board-check.html        動作確認ページ(模擬 Confluence)
