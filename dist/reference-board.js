@@ -1,5 +1,5 @@
 /*!
- * リファレンスボード for Confluence (Server / Data Center) — v1.4.1
+ * リファレンスボード for Confluence (Server / Data Center) — v1.4.2
  *
  * Pinterest のように画像・動画のリファレンスを集めて眺めるボード。
  *
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.4.1';
+  var VERSION = '1.4.2';
   var CONFIG = {
     OWNER_USERNAME: '',                 // 自分のConfluenceユーザー名(一致する人だけ編集UIを表示)
     TARGET_PAGE_ID: '',                 // 保存先ページのID。空なら今開いているページ(追加専用ページから使うときに指定)
@@ -782,7 +782,18 @@
   root.appendChild(styleEl);
 
   var PARAMS = new URLSearchParams(location.search);
-  var QUICK = PARAMS.get('rb_add') === '1';
+  // ブックマークレットは、ページの情報を URL の # にも入れて渡す。Confluence がアドレスを書き換える前に読んでおく
+  var HASH0 = String(location.hash || '');
+  var QUICK = PARAMS.get('rb_add') === '1' || /^#(?:.*&)?rb_add=1(?:&|$)/.test(HASH0);
+  if (QUICK && !PARAMS.get('rb_title')) {
+    var hq = new URLSearchParams(HASH0.replace(/^#/, ''));
+    ['rb_title', 'rb_page'].forEach(function (k) { if (hq.get(k)) PARAMS.set(k, hq.get(k)); });
+  }
+  function readHashPayload() {
+    var m = HASH0.match(/[#&]rb=([^&]*)/);
+    if (!m) return null;
+    try { var d = JSON.parse(decodeURIComponent(m[1])); return d && typeof d === 'object' && Array.isArray(d.i) ? d : null; } catch (_) { return null; }
+  }
   var PAGE_ID = CONFIG.TARGET_PAGE_ID ? String(CONFIG.TARGET_PAGE_ID) : getPageId();
   // データの置き場所。ボードのページ(添付の画像を置く場所)とは分けられる
   var DATA_PAGE_ID = CONFIG.SYNC_PAGE_ID ? String(CONFIG.SYNC_PAGE_ID) : PAGE_ID;
@@ -1874,7 +1885,12 @@
     out.sort(function (a, b) { return (b.main || 0) - (a.main || 0) || b.score - a.score; });
     out = out.slice(0, 120);
     var payload = { type: 'rb-payload', v: 1, title: D.title, page: L.href, items: out };
-    var w = window.open(T + (T.indexOf('?') < 0 ? '?' : '&') + 'rb_add=1&rb_title=' + encodeURIComponent(String(D.title).slice(0, 150)) + '&rb_page=' + encodeURIComponent(L.href.slice(0, 1500)), 'rb_add', 'width=980,height=760,left=' + Math.max(0, Math.round((screen.availWidth - 980) / 2)) + ',top=' + Math.max(0, Math.round((screen.availHeight - 760) / 2)));
+    var pack = { t: String(D.title).slice(0, 300), p: L.href.slice(0, 2000), i: [] };
+    out.forEach(function (o) { var x = { k: o.kind === 'video' ? 'v' : 'i', s: o.src }; if (o.thumb && o.kind === 'video') x.t = o.thumb; if (o.w) { x.w = o.w; x.h = o.h; } if (o.main) x.m = 1; pack.i.push(x); });
+    var url = T + (T.indexOf('?') < 0 ? '?' : '&') + 'rb_add=1&rb_title=' + encodeURIComponent(String(D.title).slice(0, 150)) + '&rb_page=' + encodeURIComponent(L.href.slice(0, 1500));
+    var hash = '';
+    for (;;) { hash = '#rb_add=1&rb=' + encodeURIComponent(JSON.stringify(pack)); if (hash.length < 60000 || !pack.i.length) break; pack.i.pop(); }
+    var w = window.open(url + hash, 'rb_add', 'width=980,height=760,left=' + Math.max(0, Math.round((screen.availWidth - 980) / 2)) + ',top=' + Math.max(0, Math.round((screen.availHeight - 760) / 2)));
     if (!w) { alert('ポップアップがブロックされました。このサイトでポップアップを許可してください。'); return; }
     function get(src) {
       return fetch(src, { mode: 'cors', credentials: 'omit' }).then(function (r) { if (!r.ok) throw 0; return r.blob(); })
@@ -2049,22 +2065,33 @@
       return o;
     }
     var opener = window.opener;
+    function applyPayload(d) {
+      if (st.got) return;
+      st.got = true;
+      if (typeof d.title === 'string' && d.title) st.title = d.title.slice(0, 300);
+      if (isHttp(d.page)) st.page = String(d.page).slice(0, 2000);
+      st.cands = (Array.isArray(d.items) ? d.items : []).map(sanitize).filter(Boolean).slice(0, 150);
+      if (!$('.rb-in-title').value) $('.rb-in-title').value = st.title;
+      showSource();
+      // 主要な画像(ページ本文の大きい画像・ページの動画)を最初から選んでおく。無ければ一番大きいもの
+      st.sel = [];
+      for (var i = 0; i < st.cands.length && st.sel.length < 24; i++) if (st.cands[i].main && !st.keys.has(candKey(st.cands[i]))) st.sel.push(i);
+      if (!st.sel.length) for (var k = 0; k < st.cands.length; k++) if (!st.keys.has(candKey(st.cands[k]))) { st.sel.push(k); break; }
+      drawGrid();
+    }
+    // 1) URL の # に入れて渡されたページの情報(サイトが別ウインドウとのやり取りを禁止していても届く)
+    var hp = readHashPayload();
+    if (hp) {
+      applyPayload({ title: hp.t, page: hp.p, items: (hp.i || []).map(function (x) { return { kind: x.k === 'v' ? 'video' : 'image', src: x.s, thumb: x.t, w: x.w, h: x.h, main: x.m }; }) });
+      // 長い URL を残さないよう、# の部分はアドレスから消す
+      try { history.replaceState(history.state, '', location.href.split('#')[0]); } catch (_) {}
+    }
+    // 2) 元のページとのやり取り(画像をコピーして保存するときに使う。# で届いていなければ一覧もここで受け取る)
     window.addEventListener('message', function (e) {
       if (!opener || e.source !== opener) return;
       var d = e.data || {};
-      if (d.type === 'rb-payload' && !st.got) {
-        st.got = true;
-        if (typeof d.title === 'string' && d.title) st.title = d.title.slice(0, 300);
-        if (isHttp(d.page)) st.page = String(d.page).slice(0, 2000);
-        st.cands = (Array.isArray(d.items) ? d.items : []).map(sanitize).filter(Boolean).slice(0, 150);
-        if (!$('.rb-in-title').value) $('.rb-in-title').value = st.title;
-        showSource();
-        // 主要な画像(ページ本文の大きい画像・ページの動画)を最初から選んでおく。無ければ一番大きいもの
-        st.sel = [];
-        for (var i = 0; i < st.cands.length && st.sel.length < 24; i++) if (st.cands[i].main && !st.keys.has(candKey(st.cands[i]))) st.sel.push(i);
-        if (!st.sel.length) for (var k = 0; k < st.cands.length; k++) if (!st.keys.has(candKey(st.cands[k]))) { st.sel.push(k); break; }
-        drawGrid();
-      } else if (d.type === 'rb-blob' && pending[d.req]) {
+      if (d.type === 'rb-payload') applyPayload(d);
+      else if (d.type === 'rb-blob' && pending[d.req]) {
         var p = pending[d.req]; delete pending[d.req];
         if (d.ok && d.blob instanceof Blob) p.resolve(d.blob); else p.reject(new Error('取得できませんでした'));
       }
@@ -2155,7 +2182,7 @@
       drawGrid();
       setSt(msg, failed > 0);
       try { if (opener) opener.postMessage({ type: 'rb-done' }, '*'); } catch (_) {}
-      if (!failed && !fallback && opener) setTimeout(function () { window.close(); }, 1200);
+      if (!failed && !fallback && (opener || hp)) setTimeout(function () { window.close(); }, 1200);
     };
   }
 

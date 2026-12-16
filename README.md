@@ -35,7 +35,7 @@ Confluence (Server / Data Center) のページに置く、Pinterest 風のリフ
 
 - 一覧は画像・動画だけの石積み表示。操作はすべて詳細画面(← → で移動、Esc で閉じる)
 - 追加(本人のみ): 画像ファイルのドラッグ&ドロップ / Ctrl+V / ファイル選択、URL 指定(画像・YouTube・Vimeo・mp4)、他タブの画像のドラッグ
-- ブックマークレット: このボードのページを `?rb_add=1` 付きのポップアップで開き、ヘッダー・サイドバーを隠した登録用の見た目にする。ページ本文の主要な画像・動画(大きいもの。header・nav・aside・footer の中は除く)を最初から選んだ状態で、選び直して追加。「Confluenceにコピー」で添付保存も可(取得できない画像は URL 保存)
+- ブックマークレット: このボードのページを `?rb_add=1` 付きのポップアップで開き、ヘッダー・サイドバーを隠した登録用の見た目にする。ページ本文の主要な画像・動画(大きいもの。header・nav・aside・footer の中は除く)を最初から選んだ状態で、選び直して追加。ページの情報は URL の # で渡すので、別ウインドウとのやり取りを禁止しているサイト(COOP)でも届く。「Confluenceにコピー」で添付保存も可(取得できない画像は URL 保存)
 - 詳細からダウンロード(画像、動画はファイル形式のときのみ)
 - 検索、画像/動画の切り替え、タグで絞り込み
 - 歯車(オプション)に Pinterest の設定・JSON のインポート・エクスポートをまとめる。Pinterest の取り込みでエラーがあると歯車に赤い点
@@ -60,7 +60,7 @@ GitHub Actions が Pinterest(pinkojing)の ft ボードを毎日 3:17(日本時�
 ```
 pinboard/
 ├─ dist/                              配布物(build.py が作る。Confluence に置くのはここだけ)
-│  ├─ reference-board.js                本体(v1.4.1)
+│  ├─ reference-board.js                本体(v1.4.2)
 │  ├─ reference-board.embed.html        ボードのページの HTML マクロ
 │  ├─ reference-board-quick-add.embed.html  追加専用ページの HTML マクロ(任意)
 │  └─ reference-board-check.html        動作確認ページ(模擬 Confluence)
@@ -111,6 +111,7 @@ Pinterest ft ─Actions(毎日)→ data/pinterest/pinkojing.json ─開いたと
 | `test/t11.py` | ファビコンとアイコンだけのボタン |
 | `test/t12.py` | 歯車のオプションメニュー |
 | `test/t14_sync.py` | IndexedDB からの表示、データ用ページへの移行、別の PC の変更の読み込みと重ね合わせ、古いデータの削除 |
+| `test/t15_coop.py` | 別ウインドウとのやり取りを禁止しているサイトでも、ページ名・URL・画像が追加画面に届く |
 | `test/t13_menu_width.py` | 幅が狭いときもメニューが画面内に出る(引数でボードの幅) |
 
 ## 開発

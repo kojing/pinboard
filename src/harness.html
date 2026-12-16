@@ -82,6 +82,7 @@ iframe.popup { height: 640px; }
       <section class="panel" data-pane="web" hidden>
         <h2>ブックマークレット（見ているWebページ → 追加画面）</h2>
         <iframe class="web" id="webFrame" title="模擬のWebページ"></iframe>
+        <label class="switch"><input type="checkbox" id="coop"> このサイトは別ウインドウとのやり取りを禁止している（COOP。X・Pinterest など）</label>
         <div class="row"><button class="btn small primary" id="bBm">このページでブックマークレットを押す</button><span class="hint">ボードの「ブックマークレット」で発行したコードをそのまま実行します</span></div>
         <p class="sub">追加画面（ポップアップ・別ページ「リファレンス追加」）</p>
         <iframe class="web popup" id="popupFrame" title="追加画面"></iframe>
@@ -258,13 +259,15 @@ window.RBMock = {
   attHref(page, name) { const a = attByName(String(page), name); return a ? a.url : 'https://gone.example/attachment-missing/' + encodeURIComponent(name); },
   ph: phSvg, showable,
   openPopup(url) {
-    let search = ''; try { search = new URL(url, ORIGIN).search; } catch {}
+    let search = '', hash = ''; try { const u = new URL(url, ORIGIN); search = u.search; hash = u.hash; } catch {}
+    const coop = $('coop') && $('coop').checked;
+    if (coop) addLog('Webページ', 'COOP', 'このサイトは別ウインドウとのやり取りを禁止しています（window.opener なし）', 299);
     // 実際の Confluence のページと同じく、ヘッダー・サイドバー・本文の中にマクロがある形で開く(追加画面ではこれらが隠れる)
     const chrome = (inner) => `<header id="header" style="position:fixed;top:0;left:0;right:0;height:40px;background:#205081;color:#fff;font:13px system-ui;padding:10px 16px;z-index:3">Confluence ヘッダー</header>
 <div class="ia-splitter-left" style="position:fixed;top:40px;left:0;bottom:0;width:220px;background:#f4f5f7;font:12px system-ui;padding:12px;z-index:2">スペースのサイドバー</div>
 <div id="main" style="margin:40px 0 0 220px;padding:20px"><h1 id="title-text" style="font:20px system-ui">リファレンス追加</h1><div id="main-content" class="wiki-content">${inner}</div></div>
 <footer id="footer" style="margin-left:220px;padding:16px;font:11px system-ui;color:#888">Powered by Confluence</footer>`;
-    $('popupFrame').srcdoc = SHIM({ who: 'ポップアップ', page: '900', search, opener: true }) + chrome(QUICK_EMBED) + JS_TAG;
+    $('popupFrame').srcdoc = SHIM({ who: 'ポップアップ', page: '900', search, hash, opener: !coop }) + chrome(QUICK_EMBED) + JS_TAG;
     scheduleRender();
     return $('popupFrame').contentWindow;
   },
@@ -279,8 +282,9 @@ window.RBMock = {
 
 // ================= running the delivered file inside iframes =================
 // 変えているのは「設定値」「URLのクエリの読み先」「外部画像の表示（仮画像）」「添付ファイルの表示先」だけです。
-const SHIM = ({ who, page, search, opener }) => `<!doctype html><meta charset="utf-8"><style>body{margin:0;padding:18px 20px;background:#fff;font:14px system-ui}</style><script>
+const SHIM = ({ who, page, search, hash, opener }) => `<!doctype html><meta charset="utf-8"><style>body{margin:0;padding:18px 20px;background:#fff;font:14px system-ui}</style><script>
 window.__RB_SEARCH=${JSON.stringify(search || '')};
+window.__RB_HASH=${JSON.stringify(hash || '')};
 window.AJS={Meta:{get:function(k){return parent.RBMock.ajs(k,${JSON.stringify(page)});}},contextPath:function(){return '';}};
 var __f=window.fetch.bind(window);window.fetch=function(u,i){if(/^(blob|data):/.test(String(u)))return __f(u,i);return parent.RBMock.fetch(String(u),i||{},${JSON.stringify(who)});};
 window.close=function(){parent.RBMock.onClose();};
@@ -298,7 +302,7 @@ ${opener ? 'try{window.opener=parent.RBMock.webWin();}catch(e){}' : ''}
   document.addEventListener('DOMContentLoaded',function(){watch(document);});
 })();
 <\/script>`;
-const JS_PATCHED = RB_SRC.replace('new URLSearchParams(location.search)', 'new URLSearchParams(window.__RB_SEARCH || location.search)');
+const JS_PATCHED = RB_SRC.replace('new URLSearchParams(location.search)', 'new URLSearchParams(window.__RB_SEARCH || location.search)').replace('String(location.hash || \'\')', 'String(window.__RB_HASH || location.hash || \'\')');
 if (JS_PATCHED === RB_SRC) console.warn('patch failed');
 const JS_TAG = '<script>' + JS_PATCHED.replace(/<\/script/gi, '<\\/script') + '<\/script>';
 const BOARD_EMBED = () => `<div id="ref-board-root"></div>
@@ -545,6 +549,7 @@ const CHECKS = [
   ]],
   ['ブックマークレット', [
     ['ポップアップは登録用の見た目になる', '追加画面では Confluence のヘッダー・サイドバー・ページ本文・フッターが消え、追加画面だけになります（同じページを ?rb_add=1 付きで開いています）。'],
+    ['やり取りを禁止しているサイトでも届く', '「このサイトは別ウインドウとのやり取りを禁止している」にチェックして押しても、ページ名・URL・画像が追加画面に並びます（URL の # で受け渡し）。このときコピー保存は追加画面から直接取得します。'],
     ['主要な画像が選ばれた状態で開く', '本文の大きい画像と動画が最初から選ばれ、広告(aside)・関連記事の小さい画像・ロゴは「すべて表示」を押したときだけ出ます。'],
     ['ページの画像・動画が候補に並ぶ', '「Webページ」タブで「ブックマークレットを押す」。小さいロゴ・バッジは除外され、画像・YouTube・videoが大きい順に並び、一番大きいものが選ばれた状態で開きます。og:image は候補に入りません。'],
     ['複数選んで追加', '候補を押して選び、タグを付けて「○件を追加」。保存後に追加画面は自動で閉じ、ボードに反映されます。'],

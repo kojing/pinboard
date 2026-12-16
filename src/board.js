@@ -1,5 +1,5 @@
 /*!
- * リファレンスボード for Confluence (Server / Data Center) — v1.4.1
+ * リファレンスボード for Confluence (Server / Data Center) — v1.4.2
  *
  * Pinterest のように画像・動画のリファレンスを集めて眺めるボード。
  *
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.4.1';
+  var VERSION = '1.4.2';
   var CONFIG = {
     OWNER_USERNAME: '',                 // 自分のConfluenceユーザー名(一致する人だけ編集UIを表示)
     TARGET_PAGE_ID: '',                 // 保存先ページのID。空なら今開いているページ(追加専用ページから使うときに指定)
@@ -361,7 +361,18 @@
   root.appendChild(styleEl);
 
   var PARAMS = new URLSearchParams(location.search);
-  var QUICK = PARAMS.get('rb_add') === '1';
+  // ブックマークレットは、ページの情報を URL の # にも入れて渡す。Confluence がアドレスを書き換える前に読んでおく
+  var HASH0 = String(location.hash || '');
+  var QUICK = PARAMS.get('rb_add') === '1' || /^#(?:.*&)?rb_add=1(?:&|$)/.test(HASH0);
+  if (QUICK && !PARAMS.get('rb_title')) {
+    var hq = new URLSearchParams(HASH0.replace(/^#/, ''));
+    ['rb_title', 'rb_page'].forEach(function (k) { if (hq.get(k)) PARAMS.set(k, hq.get(k)); });
+  }
+  function readHashPayload() {
+    var m = HASH0.match(/[#&]rb=([^&]*)/);
+    if (!m) return null;
+    try { var d = JSON.parse(decodeURIComponent(m[1])); return d && typeof d === 'object' && Array.isArray(d.i) ? d : null; } catch (_) { return null; }
+  }
   var PAGE_ID = CONFIG.TARGET_PAGE_ID ? String(CONFIG.TARGET_PAGE_ID) : getPageId();
   // データの置き場所。ボードのページ(添付の画像を置く場所)とは分けられる
   var DATA_PAGE_ID = CONFIG.SYNC_PAGE_ID ? String(CONFIG.SYNC_PAGE_ID) : PAGE_ID;
