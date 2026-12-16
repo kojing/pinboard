@@ -60,7 +60,7 @@ GitHub Actions が Pinterest(pinkojing)の ft ボードを毎日 3:17(日本時�
 ```
 pinboard/
 ├─ dist/                              配布物(build.py が作る。Confluence に置くのはここだけ)
-│  ├─ reference-board.js                本体(v1.4.2)
+│  ├─ reference-board.js                本体(v1.4.3)
 │  ├─ reference-board.embed.html        ボードのページの HTML マクロ
 │  ├─ reference-board-quick-add.embed.html  追加専用ページの HTML マクロ(任意)
 │  └─ reference-board-check.html        動作確認ページ(模擬 Confluence)

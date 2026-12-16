@@ -1,5 +1,5 @@
 /*!
- * リファレンスボード for Confluence (Server / Data Center) — v1.4.2
+ * リファレンスボード for Confluence (Server / Data Center) — v1.4.3
  *
  * Pinterest のように画像・動画のリファレンスを集めて眺めるボード。
  *
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.4.2';
+  var VERSION = '1.4.3';
   var CONFIG = {
     OWNER_USERNAME: '',                 // 自分のConfluenceユーザー名(一致する人だけ編集UIを表示)
     TARGET_PAGE_ID: '',                 // 保存先ページのID。空なら今開いているページ(追加専用ページから使うときに指定)
@@ -285,7 +285,7 @@
   var ICON = {
     search: '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
     plus: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
-    gear: '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M6.9 1.9h2.2l.35 1.65c.4.15.77.37 1.1.63l1.6-.53 1.1 1.9-1.26 1.12a4.6 4.6 0 0 1 0 1.26l1.26 1.12-1.1 1.9-1.6-.53c-.33.26-.7.48-1.1.63L9.1 14.1H6.9l-.35-1.65a4.6 4.6 0 0 1-1.1-.63l-1.6.53-1.1-1.9 1.26-1.12a4.6 4.6 0 0 1 0-1.26L2.75 6.95l1.1-1.9 1.6.53c.33-.26.7-.48 1.1-.63z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+    gear: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M6.13 3.58 L6.15 1.56 L9.85 1.56 L9.87 3.58 L10.89 4.17 L12.65 3.18 L14.50 6.38 L12.76 7.41 L12.76 8.59 L14.50 9.62 L12.65 12.82 L10.89 11.83 L9.87 12.42 L9.85 14.44 L6.15 14.44 L6.13 12.42 L5.11 11.83 L3.35 12.82 L1.50 9.62 L3.24 8.59 L3.24 7.41 L1.50 6.38 L3.35 3.18 L5.11 4.17Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
     bookmark: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4.5 2.5h7v11L8 11l-3.5 2.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
     importI: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2.5v7.5M5 7l3 3 3-3M3 12.5h10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     exportI: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 10V2.5M5 5.5l3-3 3 3M3 12.5h10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
