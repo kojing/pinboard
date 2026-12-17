@@ -1,3 +1,6 @@
 Pinterest pinkojing を読み込みます
 対象: ft(1083)
-止まりました: BoardFeedResource が HTTP 403 を返しました: {"resource_response":{"error":{"status":"failure","http_status":403,"code":6427,"message":"このリソースへのアクセス権がありません。","api_error_code":6427,"extra_data":{"message":"None"}},"data":null,"endpoint_name":"v3_
+[1/1] ft: 1054 ピン(Pinterest上 1083)
+
+data/pinterest/pinkojing.json に 1052 件(画像 1032・動画 20)、読めなかったピン 2 件
+ボードの保存領域の目安: 439KB / 1875KB(23%)
